@@ -11,6 +11,8 @@ struct ClipsView: View {
     @State private var loadingInitial = true
     @State private var loadingMore = false
     @State private var reachedEnd = false
+    @State private var pendingLikeIDs: Set<Int> = []
+    @State private var likeGraceUntil: [Int: Date] = [:]
     @State private var error: String?
     @State private var commentsClip: Clip?
     @State private var workingClipID: Int?
@@ -83,6 +85,7 @@ struct ClipsView: View {
                         clip: clip,
                         currentUserId: currentUserId,
                         isActive: clip.id == currentClipID && commentsClip == nil,
+                        isLikeWorking: pendingLikeIDs.contains(clip.id),
                         onLike: {
                             await toggleLike(clipID: clip.id)
                         },
@@ -130,9 +133,29 @@ struct ClipsView: View {
     private func refreshFirstPage() async {
         do {
             let firstPage = try await api.clips(limit: AppConfiguration.pageSize, offset: 0)
+            let now = Date()
             let firstPageIDs = Set(firstPage.map(\.id))
+            let existingByID = Dictionary(
+                clips.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let preservedFirstPage = firstPage.map { fresh -> Clip in
+                guard let existing = existingByID[fresh.id],
+                      pendingLikeIDs.contains(fresh.id)
+                        || (likeGraceUntil[fresh.id] ?? .distantPast) > now else {
+                    return fresh
+                }
+                return fresh.withLike(
+                    ClipLikeState(
+                        id: fresh.id,
+                        likesCount: existing.likesCount,
+                        isLiked: existing.isLiked
+                    )
+                )
+            }
             let older = clips.filter { !firstPageIDs.contains($0.id) }
-            clips = firstPage + older
+            clips = preservedFirstPage + older
+            likeGraceUntil = likeGraceUntil.filter { $0.value > now }
             if currentClipID == nil || !clips.contains(where: { $0.id == currentClipID }) {
                 currentClipID = clips.first?.id
             }
@@ -174,6 +197,12 @@ struct ClipsView: View {
 
     private func toggleLike(clipID: Int) async {
         guard let index = clips.firstIndex(where: { $0.id == clipID }) else { return }
+        guard !pendingLikeIDs.contains(clipID) else { return }
+        pendingLikeIDs.insert(clipID)
+        defer {
+            pendingLikeIDs.remove(clipID)
+            likeGraceUntil[clipID] = Date().addingTimeInterval(10)
+        }
         let previous = clips[index]
         clips[index] = previous.withLike(
             ClipLikeState(
@@ -224,6 +253,7 @@ private struct ClipPage: View {
     let clip: Clip
     let currentUserId: Int
     let isActive: Bool
+    let isLikeWorking: Bool
     let onLike: () async -> Void
     let onOpenComments: () -> Void
     let onOpenUser: () -> Void
@@ -314,6 +344,7 @@ private struct ClipPage: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(isLikeWorking)
                         .accessibilityLabel(clip.isLiked ? "Убрать лайк" : "Нравится")
 
                         Button(action: onOpenComments) {

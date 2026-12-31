@@ -13,7 +13,7 @@ struct HighlightEditor: View {
     let onSaved: (Highlight) -> Void
 
     @State private var archived: [Story] = []
-    @State private var selectedIDs: Set<Int> = []
+    @State private var selectedIDs: [Int] = []
     @State private var title: String
     @State private var loading = true
     @State private var saving = false
@@ -141,10 +141,10 @@ struct HighlightEditor: View {
     }
 
     private func toggle(_ id: Int) {
-        if selectedIDs.contains(id) {
-            selectedIDs.remove(id)
+        if let index = selectedIDs.firstIndex(of: id) {
+            selectedIDs.remove(at: index)
         } else {
-            selectedIDs.insert(id)
+            selectedIDs.append(id)
         }
     }
 
@@ -164,7 +164,9 @@ struct HighlightEditor: View {
         guard !selectedIDs.isEmpty, !saving else { return }
         saving = true
         defer { saving = false }
-        let firstSelected = archived.first { selectedIDs.contains($0.id) }
+        let firstSelected = selectedIDs.first.flatMap { id in
+            archived.first(where: { $0.id == id })
+        }
         let cover = firstSelected.map { story in
             (story.previewUrl?.isEmpty == false ? story.previewUrl : story.sourceUrl) ?? story.sourceUrl
         }
@@ -172,7 +174,7 @@ struct HighlightEditor: View {
         do {
             let highlight = try await api.addStoriesToHighlight(
                 highlightId: highlight?.id,
-                storyIds: Array(selectedIDs),
+                storyIds: selectedIDs,
                 title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                 coverUrl: cover
             )

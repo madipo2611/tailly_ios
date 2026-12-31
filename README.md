@@ -37,13 +37,12 @@ open Tailly.xcodeproj
 xcodebuild test \
   -project Tailly.xcodeproj \
   -scheme Tailly \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
-  CODE_SIGNING_ALLOWED=NO
+  -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
 ## CI
 
-Workflow [.github/workflows/ios.yml](.github/workflows/ios.yml) поднимает `macos-15`, генерирует проект и запускает XCTest. Он рассчитан на репозиторий, в корне которого лежит этот iOS-проект.
+Workflow [.github/workflows/ios.yml](.github/workflows/ios.yml) поднимает `macos-15`, выбирает Xcode 16.4, генерирует проект и запускает XCTest. Он рассчитан на репозиторий, в корне которого лежит этот iOS-проект. Тестовый job не отключает code signing, чтобы Keychain-тесты работали с подписанным test host на симуляторе.
 
 Важно: это GitHub Actions с macOS-раннером. В Gitea без собственного macOS-раннера этот workflow не даст полноценную сборку iOS. Бесплатный облачный macOS-раннер доступен в GitHub Actions; для приватных репозиториев действуют лимиты минут.
 
@@ -62,7 +61,7 @@ Workflow [.github/workflows/ios.yml](.github/workflows/ios.yml) поднимае
 ## API и безопасность
 
 - Публичный endpoint: `https://tailly.ru/query`, WebSocket: `wss://tailly.ru/ws`.
-- Access/refresh JWT хранятся только в Keychain с `AfterFirstUnlockThisDeviceOnly`; при выходе очищаются.
+- Access/refresh JWT хранятся только в Keychain с `WhenUnlockedThisDeviceOnly`; при выходе очищаются.
 - WebSocket авторизуется `Authorization: Bearer` в handshake, не query-параметром.
 - Медиа загружается по presigned URL только на `s3.regru.cloud` по HTTPS, без redirects и с повторной проверкой хоста ответа. Фото нормализуются в JPEG; HEIC/HEIF и WebM не отправляются.
 - Включены ATS без исключений, privacy manifest, отключены file sharing/backup-export, лимиты 20 МБ для изображений и 100 МБ для видео.

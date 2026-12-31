@@ -148,7 +148,7 @@ struct AuthenticationView: View {
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                     password: password
                 )
-                successMessage = "Регистрация завершена. Войдите в аккаунт."
+                successMessage = "Регистрация завершена. Проверьте почту и подтвердите email, затем войдите."
                 isRegistering = false
                 password = ""
             } else {
@@ -156,8 +156,11 @@ struct AuthenticationView: View {
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                     password: password
                 )
-                session.save(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken)
-                password = ""
+                if session.save(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken) {
+                    password = ""
+                } else {
+                    self.error = "Не удалось сохранить сессию в Keychain. Попробуйте ещё раз."
+                }
             }
         } catch {
             self.error = TaillyValidation.friendlyMessage(for: error)

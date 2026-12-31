@@ -41,6 +41,9 @@ enum TaillyValidation {
             || lower.contains("неверный email") {
             return "Неверный email или пароль."
         }
+        if lower.contains("email") && lower.contains("confirm") {
+            return "Подтвердите email по ссылке из письма, затем войдите."
+        }
         if lower.contains("email") && (lower.contains("already") || lower.contains("exists") || lower.contains("занят")) {
             return "Этот email уже зарегистрирован."
         }

@@ -43,14 +43,14 @@ enum TaillyMedia {
         return data
     }
 
-    static func videoMimeType(for url: URL) -> String {
+    static func videoMimeType(for url: URL) -> String? {
         switch url.pathExtension.lowercased() {
         case "mov":
             return "video/quicktime"
         case "mp4":
             return "video/mp4"
         default:
-            return "video/quicktime"
+            return nil
         }
     }
 

@@ -14,14 +14,23 @@ enum TaillyMessageStream {
         onError: @escaping @MainActor (String) -> Void
     ) async {
         var attempt = 0
+        var forceRefresh = false
         while !Task.isCancelled {
             do {
-                try await connect(api: api, userId: userId, onMessage: onMessage)
+                try await connect(
+                    api: api,
+                    userId: userId,
+                    forceRefresh: forceRefresh,
+                    onMessage: onMessage
+                )
+                forceRefresh = true
                 attempt = 0
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
+                guard api.session.refreshToken != nil else { return }
+                forceRefresh = true
                 await onError("Соединение для сообщений переподключается…")
                 attempt = min(attempt + 1, 5)
                 let delay = min(30, pow(2, Double(attempt)))
@@ -34,9 +43,10 @@ enum TaillyMessageStream {
     private static func connect(
         api: GraphQLClient,
         userId: Int,
+        forceRefresh: Bool,
         onMessage: @escaping @MainActor (Message) -> Void
     ) async throws {
-        let token = try await api.accessTokenForWebSocket()
+        let token = try await api.accessTokenForWebSocket(forceRefresh: forceRefresh)
         let url = AppConfiguration.webSocketEndpoint
 
         var request = URLRequest(url: url)
@@ -71,7 +81,7 @@ enum TaillyMessageStream {
                         on: socket
                     )
                 case "next":
-                    if let message = incoming.payload?.data?.messageStream {
+                    if let message = incoming.nextPayload?.data?.messageStream {
                         await onMessage(message)
                     }
                 case "ping":
@@ -79,7 +89,9 @@ enum TaillyMessageStream {
                 case "pong", "ka":
                     continue
                 case "error":
-                    let message = incoming.payload?.errors?.first?.message ?? "Ошибка WebSocket-подписки"
+                    let message = incoming.errorPayload?.first?.message
+                        ?? incoming.nextPayload?.errors?.first?.message
+                        ?? "Ошибка WebSocket-подписки"
                     throw MessageStreamError.server(message)
                 case "complete":
                     throw MessageStreamError.completed
@@ -128,9 +140,22 @@ enum TaillyMessageStream {
 
     private struct IncomingMessage: Decodable {
         let type: String
-        let payload: Payload?
+        let nextPayload: NextPayload?
+        let errorPayload: [WireError]?
 
-        struct Payload: Decodable {
+        private enum CodingKeys: String, CodingKey {
+            case type
+            case payload
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            type = try container.decode(String.self, forKey: .type)
+            nextPayload = try? container.decode(NextPayload.self, forKey: .payload)
+            errorPayload = try? container.decode([WireError].self, forKey: .payload)
+        }
+
+        struct NextPayload: Decodable {
             let data: DataPayload?
             let errors: [WireError]?
         }

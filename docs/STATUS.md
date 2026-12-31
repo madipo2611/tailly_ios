@@ -41,11 +41,12 @@
 
 ## Безопасность
 
-- JWT только в Keychain; service-ключ и `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; миграция старых токенов без service; очистка при выходе.
-- Авторизация WebSocket в `Authorization`-заголовке, токен не попадает в URL.
+- JWT только в Keychain; service-ключ и `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; миграция старых токенов без service; очистка при выходе.
+- Refresh защищён version/generation-guard: устаревший ответ после logout или нового логина не сохраняет токены, а параллельные запросы переиспользуют уже обновлённый токен; ошибки Keychain не маскируются; после смены пароля локальная сессия завершается.
+- Авторизация WebSocket в `Authorization`-заголовке, токен не попадает в URL; ошибки modern-протокола (включая `error.payload` массивом) разбираются корректно, при переподключении токен принудительно обновляется.
 - Presigned S3: HTTPS, точный allowlist `s3.regru.cloud`, порт 443 или отсутствует, без userinfo, без redirects, повторная проверка host ответа; токены не отправляются в S3.
 - Лимиты 20/100 МБ и MIME-проверки до запроса; изображения нормализуются в JPEG; HEIC/HEIF и WebM отклоняются.
-- ATS без исключений; `allowBackup`-аналог — отключённый file sharing и privacy manifest; лимиты камеры 30 секунд.
+- ATS без исключений; `allowBackup`-аналог — отключённый file sharing и privacy manifest (включая chat-сообщения; required-reason API не используются); лимиты камеры 30 секунд.
 - Временные видео имеют file protection и удаляются при уходе/успехе/отмене.
 - Сессия очищается при невалидном refresh; после выхода RootView возвращает экран входа.
 
@@ -54,7 +55,8 @@
 - `tree-sitter-swift`: 42 Swift-файла, 0 синтаксических ошибок.
 - GraphQL-валидатор: 63 операции, 0 ошибок по схеме.
 - `project.yml`, `.github/workflows/ios.yml`, Info.plist, privacy manifest и JSON ассетов разобраны валидаторами без ошибок.
-- Реальный Swift 6.4.4 `swiftc -typecheck` (Linux, Fedora-тулчейн + локальные glibc-заголовки) прошёл для `Models.swift`, `GraphQLOperations.swift`, `JSONValue.swift`, `GraphQLClient.swift`, `GraphQLClient+API.swift`, `GraphQLSubscriptionClient.swift`, `UploadEndpointValidator.swift`, `TaillyValidation.swift`, `TaillyDateFormat.swift`, `Blobmoji.swift` — 0 ошибок. Для Linux-проверки использованы заглушки `SessionStore`/`AppConfiguration` и убрана SwiftUI-зависимость environment key.
+- Реальный Swift 6.4.4 `swiftc -typecheck` (Linux, Fedora-тулчейн + локальные glibc-заголовки) прошёл для `Models.swift`, `GraphQLOperations.swift`, `JSONValue.swift`, `GraphQLClient.swift`, `GraphQLClient+API.swift`, `GraphQLSubscriptionClient.swift`, `UploadEndpointValidator.swift`, `TaillyValidation.swift`, `TaillyDateFormat.swift`, `Blobmoji.swift`, `AppConfiguration.swift`, настоящего `SessionStore.swift` (с заглушками Combine/Security) и обоих XCTest-файлов через `@testable`-модуль — 0 ошибок. Для Linux убрана SwiftUI-зависимость environment key, Combine/Security заменены заглушками.
+- Полная компиляция `swiftc -c` всех 40 файлов приложения и обоих XCTest-файлов через Apple-совместимые заглушки SwiftUI/UIKit/AVFoundation/PhotosUI/CoreTransferable/Security/Combine — 0 ошибок и предупреждений в файлах проекта; для тестов включён `@testable`.
 - Запуск скомпилированных pure-logic проверок не выполнен: для линковки Linux-раннера не хватает полного GCC/runtime sysroot; typecheck при этом успешен.
 - **Не выполнено:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone. В среде нет macOS/Xcode и подключённого устройства.
 
@@ -64,7 +66,12 @@
 - VK-реклама из Android не перенесена: нет iOS SDK и решения по рекламному контракту.
 - Нет APNs/push-уведомлений.
 - Нет Apple Sign-In и входа через сторонние сервисы.
-- Backend не предоставляет удаление/переименование коллекции и удаление аккаунта; UI эти функции не показывает.
+- Backend не предоставляет удаление/переименование коллекции, удаление аккаунта и UGC reporting/blocking; UI эти функции не показывает.
+- Нет серверной ревокации access/refresh-сессий и logout-mutation; iOS завершает локальную сессию после смены пароля, но скопированный refresh-token остаётся валидным до истечения. Для App Store нужны серверные account deletion и UGC moderation/reporting.
+- `resendEmailConfirmation`/`requestEmailConfirmation` требуют аутентификации, поэтому недоступны на экране входа до подтверждения email; iOS показывает понятную инструкцию и маппит ошибку, но повторная отправка возможна только после появления публичного backend-endpoint.
+- Незавершённые presigned-загрузки (приложение упало после PUT до finalize) могут оставлять pending-объекты в S3; нужен lifecycle rule или abort/finalize-recovery на backend.
+- Хост загрузки жёстко ограничен `s3.regru.cloud`; production `S3_PUBLIC_ENDPOINT` должен совпадать с этим allowlist.
+- Расширенные настройки сторис (visibility/replies/link) в Android находятся в неиспользуемом `StoryCameraFlow`; реальный Android flow публикует с FOLLOWERS/allowReplies=true, и iOS повторяет именно его.
 - Подпись/TestFlight не настроены: нужны Apple Developer account, Team ID, сертификат/профиль или App Store Connect API key.
 - Ручной GitHub Actions workflow `iOS unsigned IPA` собирает неподписанный IPA, но его ещё нужно переподписать через AltStore/SideStore; для TestFlight нужна подписанная сборка.
 - В Gitea нет macOS-раннера; GitHub Actions-воркфлоу требует GitHub-репозиторий или собственный macOS-раннер.
@@ -78,3 +85,4 @@
 5. Решить, переносить ли VK-рекламу.
 6. Добавить APNs и серверную доставку push.
 7. Расширить XCTest: WebSocket-фреймы, S3 redirect, optimistic like queue, story timing.
+8. Закрыть backend-долги для App Store: серверная ревокация сессий/logout, account deletion, UGC reporting/blocking и публичная повторная отправка подтверждения email.

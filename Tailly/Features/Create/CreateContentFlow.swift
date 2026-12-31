@@ -400,8 +400,12 @@ struct CreateContentFlow: View {
                 TaillyMedia.removeTemporaryFile(at: url)
             }
             clearVideo()
+            guard let mimeType = TaillyMedia.videoMimeType(for: destination) else {
+                TaillyMedia.removeTemporaryFile(at: destination)
+                throw GraphQLError(message: "Поддерживаются только видео MP4 и MOV.")
+            }
             videoURL = destination
-            videoMimeType = TaillyMedia.videoMimeType(for: destination)
+            videoMimeType = mimeType
             imageData = nil
             imagePreview = nil
             error = nil

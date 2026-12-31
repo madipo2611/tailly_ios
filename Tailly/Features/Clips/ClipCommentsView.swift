@@ -13,6 +13,7 @@ struct ClipCommentsView: View {
     @State private var text = ""
     @State private var showBlobmoji = false
     @State private var replyingTo: ClipComment?
+    @State private var totalCount: Int
     @State private var error: String?
     @State private var loading = true
     @State private var sending = false
@@ -29,13 +30,14 @@ struct ClipCommentsView: View {
         self.currentUserId = currentUserId
         self.initialCount = initialCount
         self.onCountChanged = onCountChanged
+        _totalCount = State(initialValue: initialCount ?? 0)
     }
 
     var body: some View {
         TaillyScreen {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Комментарии\(count > 0 ? " · \(count)" : "")")
+                    Text("Комментарии\(totalCount > 0 ? " · \(totalCount)" : "")")
                         .font(.headline.weight(.bold))
                     Spacer()
                     Button {
@@ -84,11 +86,6 @@ struct ClipCommentsView: View {
             }
         }
         .task { await load() }
-    }
-
-    private var count: Int {
-        if comments.isEmpty, let initialCount { return initialCount }
-        return comments.count
     }
 
     private var rootComments: [ClipComment] {
@@ -220,7 +217,15 @@ struct ClipCommentsView: View {
         do {
             let loaded = try await api.clipComments(clipId: clipId)
             comments = loaded
-            onCountChanged?(loaded.count)
+            let previous = totalCount
+            if initialCount == nil {
+                totalCount = loaded.count
+            } else {
+                totalCount = max(totalCount, loaded.count)
+            }
+            if totalCount != previous {
+                onCountChanged?(totalCount)
+            }
             error = nil
         } catch {
             self.error = TaillyValidation.friendlyMessage(for: error)
@@ -242,7 +247,8 @@ struct ClipCommentsView: View {
             text = ""
             replyingTo = nil
             inputFocused = false
-            onCountChanged?(comments.count)
+            totalCount += 1
+            onCountChanged?(totalCount)
             error = nil
         } catch {
             self.error = TaillyValidation.friendlyMessage(for: error)
@@ -256,7 +262,8 @@ struct ClipCommentsView: View {
             if try await api.deleteClipComment(commentId: comment.id) {
                 let removedIDs = Set([comment.id] + comments.filter { $0.parentCommentId == comment.id }.map(\.id))
                 comments.removeAll { removedIDs.contains($0.id) }
-                onCountChanged?(comments.count)
+                totalCount = max(0, totalCount - removedIDs.count)
+                onCountChanged?(totalCount)
                 error = nil
             }
         } catch {

@@ -101,6 +101,46 @@ final class TaillyFeatureTests: XCTestCase {
         XCTAssertNil(session.refreshToken)
     }
 
+    func testSessionVersionRejectsStaleRefresh() {
+        let session = SessionStore()
+        session.signOut()
+        defer { session.signOut() }
+
+        XCTAssertTrue(session.save(accessToken: "access", refreshToken: "refresh"))
+        let version = session.sessionVersion
+        let generation = session.sessionGeneration
+        XCTAssertTrue(
+            session.saveRefreshedTokens(
+                accessToken: "access-2",
+                refreshToken: "refresh-2",
+                expectedVersion: version
+            )
+        )
+        XCTAssertEqual(session.accessToken, "access-2")
+        XCTAssertEqual(session.sessionGeneration, generation)
+
+        XCTAssertFalse(
+            session.saveRefreshedTokens(
+                accessToken: "stale-access",
+                refreshToken: "stale-refresh",
+                expectedVersion: version
+            )
+        )
+        XCTAssertEqual(session.accessToken, "access-2")
+
+        session.signOut()
+        XCTAssertNotEqual(session.sessionGeneration, generation)
+        XCTAssertFalse(
+            session.saveRefreshedTokens(
+                accessToken: "resurrected",
+                refreshToken: "resurrected",
+                expectedVersion: session.sessionVersion
+            )
+        )
+        XCTAssertNil(session.accessToken)
+        XCTAssertNil(session.refreshToken)
+    }
+
     func testBlobmojiSegmentsAndAliases() {
         XCTAssertEqual(Blobmoji.definitions.count, 25)
 

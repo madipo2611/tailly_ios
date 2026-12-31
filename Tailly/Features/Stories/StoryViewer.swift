@@ -174,6 +174,16 @@ struct StoryViewer: View {
             .padding(.horizontal, 12)
             .padding(.top, 8)
 
+            if story.author.id == currentUserId,
+               !story.moderationStatus.isEmpty,
+               story.moderationStatus.uppercased() != "APPROVED" {
+                ModerationBanner(
+                    status: story.moderationStatus,
+                    reason: story.moderationReason
+                )
+                .padding(.horizontal, 12)
+            }
+
             Spacer()
 
             VStack(spacing: 10) {
@@ -246,7 +256,7 @@ struct StoryViewer: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "eye")
-                        Text("\(viewerTotals[story.id] ?? 0)")
+                        Text("\(viewerTotals[story.id] ?? story.viewsCount)")
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
@@ -404,16 +414,20 @@ struct StoryViewer: View {
 
         isCurrentVideo = story.mediaType.lowercased().hasPrefix("video")
         let duration: Double
+        let playbackEnd: Double
         if isCurrentVideo, let url = URL(string: story.sourceUrl) {
             let asset = AVURLAsset(url: url)
             let loaded = try? await asset.load(.duration)
-            let seconds = loaded?.seconds ?? 8
-            duration = min(30, max(4, seconds.isFinite ? seconds : 8))
+            let rawSeconds = loaded?.seconds ?? 8
+            let seconds = rawSeconds.isFinite && rawSeconds > 0 ? rawSeconds : 8
+            duration = min(30, max(4, seconds))
+            playbackEnd = min(seconds, duration)
             player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
             player.isMuted = false
             if !shouldPause { player.play() }
         } else {
             duration = 5
+            playbackEnd = 5
             player.pause()
             player.replaceCurrentItem(with: nil)
         }
@@ -426,12 +440,26 @@ struct StoryViewer: View {
             if isCurrentVideo {
                 if shouldPause {
                     if player.rate != 0 { player.pause() }
-                } else if player.rate == 0 {
-                    player.play()
+                } else {
+                    if player.rate == 0 {
+                        player.play()
+                    }
+                    let current = player.currentTime().seconds
+                    if current.isFinite {
+                        let clamped = max(0, current)
+                        activeMilliseconds = Int(clamped * 1_000)
+                        progress = min(1, clamped / duration)
+                        if clamped >= playbackEnd - 0.1 {
+                            nextStory()
+                            return
+                        }
+                    }
+                    if player.currentItem?.status == .failed {
+                        nextStory()
+                        return
+                    }
                 }
-            }
-
-            if !shouldPause {
+            } else if !shouldPause {
                 activeSeconds += 0.05
                 activeMilliseconds = Int(min(activeSeconds, duration) * 1_000)
                 progress = min(1, activeSeconds / duration)

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.graphQLClient) private var api
+    @EnvironmentObject private var session: SessionStore
 
     @Binding var me: Me
 
@@ -15,6 +16,7 @@ struct SettingsView: View {
     @State private var oldPassword = ""
     @State private var newPassword = ""
     @State private var savingPassword = false
+    @State private var passwordChanged = false
     @State private var error: String?
     @State private var successMessage: String?
 
@@ -53,6 +55,13 @@ struct SettingsView: View {
         .onChange(of: selectedPhoto) { _, item in
             guard let item else { return }
             Task { await uploadAvatar(item) }
+        }
+        .alert("Пароль изменён", isPresented: $passwordChanged) {
+            Button("Войти снова") {
+                session.signOut()
+            }
+        } message: {
+            Text("Войдите снова, чтобы обновить сессию.")
         }
     }
 
@@ -277,7 +286,8 @@ struct SettingsView: View {
                 oldPassword = ""
                 newPassword = ""
                 error = nil
-                successMessage = "Пароль изменён."
+                successMessage = "Пароль изменён. Войдите снова."
+                passwordChanged = true
             } else {
                 error = "Не удалось изменить пароль."
                 successMessage = nil

@@ -14,8 +14,12 @@ struct FeedView: View {
     @State private var loadingFirstPage = false
     @State private var loadingMore = false
     @State private var reachedEnd = false
+    @State private var pendingLikeIDs: Set<Int> = []
+    @State private var likeGraceUntil: [Int: Date] = [:]
     @State private var error: String?
+    @State private var storyError: String?
     @State private var selectedStory: StoryViewerSelection?
+    @State private var locallySeenStoryIDs: Set<Int> = []
     @State private var commentsPost: Post?
 
     var body: some View {
@@ -28,6 +32,12 @@ struct FeedView: View {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             homeHeader
                             storyRail
+                            if let storyError {
+                                Text(storyError)
+                                    .font(.caption2)
+                                    .foregroundStyle(TaillyTheme.danger)
+                                    .padding(.horizontal, 14)
+                            }
                             if !recommendedUsers.isEmpty {
                                 recommendations
                             }
@@ -68,7 +78,13 @@ struct FeedView: View {
         .fullScreenCover(item: $selectedStory, onDismiss: {
             Task { await refreshStories() }
         }) { selection in
-            StoryViewer(selection: selection, currentUserId: me.id)
+            StoryViewer(
+                selection: selection,
+                currentUserId: me.id,
+                onSeen: { storyID in
+                    locallySeenStoryIDs.insert(storyID)
+                }
+            )
         }
         .sheet(item: $commentsPost) { post in
             PostCommentsView(
@@ -150,7 +166,7 @@ struct FeedView: View {
                                 url: item.author.avatar,
                                 username: item.author.username,
                                 size: 62,
-                                isUnseen: item.unseenCount > 0
+                                isUnseen: storyUnseen(item)
                             )
                             Text(String(item.author.username.prefix(8)).uppercased())
                                 .font(.system(size: 11, weight: .medium))
@@ -198,6 +214,12 @@ struct FeedView: View {
 
     private var storyGroups: [StoryViewerGroup] {
         stories.map { StoryViewerGroup(author: $0.author, stories: $0.stories) }
+    }
+
+    private func storyUnseen(_ item: StoryFeedItem) -> Bool {
+        item.stories.contains { story in
+            !story.viewerState.isSeen && !locallySeenStoryIDs.contains(story.id)
+        }
     }
 
     private var recommendations: some View {
@@ -252,6 +274,7 @@ struct FeedView: View {
             PostFeedCard(
                 post: post,
                 currentUserId: me.id,
+                isLikeWorking: pendingLikeIDs.contains(post.id),
                 onLike: {
                     await toggleLike(post)
                 },
@@ -278,20 +301,25 @@ struct FeedView: View {
         loadingInitial = true
         defer { loadingInitial = false }
         do {
-            async let firstPageRequest = api.posts(limit: AppConfiguration.pageSize, offset: 0)
-            async let storiesRequest = api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false)
-            let firstPage = try await firstPageRequest
-            let storyFeed = try await storiesRequest
+            let firstPage = try await api.posts(limit: AppConfiguration.pageSize, offset: 0)
             posts = firstPage
-            stories = storyFeed.items
             reachedEnd = firstPage.count < AppConfiguration.pageSize
             error = nil
-
-            if recommendedUsers.isEmpty {
-                recommendedUsers = (try? await api.users())?.filter { $0.id != me.id } ?? []
-            }
         } catch {
             self.error = TaillyValidation.friendlyMessage(for: error)
+        }
+        do {
+            let storyFeed = try await api.storyFeed(
+                limit: AppConfiguration.pageSize,
+                unseenOnly: false
+            )
+            stories = storyFeed.items
+            storyError = nil
+        } catch {
+            storyError = TaillyValidation.friendlyMessage(for: error)
+        }
+        if recommendedUsers.isEmpty {
+            recommendedUsers = (try? await api.users())?.filter { $0.id != me.id } ?? []
         }
     }
 
@@ -300,14 +328,30 @@ struct FeedView: View {
         loadingFirstPage = true
         defer { loadingFirstPage = false }
         do {
-            async let firstPageRequest = api.posts(limit: AppConfiguration.pageSize, offset: 0)
-            async let storiesRequest = api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false)
-            let firstPage = try await firstPageRequest
-            let storyFeed = try await storiesRequest
+            let firstPage = try await api.posts(limit: AppConfiguration.pageSize, offset: 0)
+            let now = Date()
             let firstPageIDs = Set(firstPage.map(\.id))
+            let existingByID = Dictionary(
+                posts.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let preservedFirstPage = firstPage.map { fresh -> Post in
+                guard let existing = existingByID[fresh.id],
+                      pendingLikeIDs.contains(fresh.id)
+                        || (likeGraceUntil[fresh.id] ?? .distantPast) > now else {
+                    return fresh
+                }
+                return fresh.withLike(
+                    PostLikeState(
+                        id: fresh.id,
+                        likesCount: existing.likesCount,
+                        isLiked: existing.isLiked
+                    )
+                )
+            }
             let older = posts.filter { !firstPageIDs.contains($0.id) }
-            posts = firstPage + older
-            stories = storyFeed.items
+            posts = preservedFirstPage + older
+            likeGraceUntil = likeGraceUntil.filter { $0.value > now }
             if firstPage.count < AppConfiguration.pageSize {
                 reachedEnd = true
             }
@@ -317,11 +361,28 @@ struct FeedView: View {
                 self.error = TaillyValidation.friendlyMessage(for: error)
             }
         }
+        do {
+            let storyFeed = try await api.storyFeed(
+                limit: AppConfiguration.pageSize,
+                unseenOnly: false
+            )
+            stories = storyFeed.items
+            storyError = nil
+        } catch {
+            storyError = TaillyValidation.friendlyMessage(for: error)
+        }
     }
 
     private func refreshStories() async {
-        if let storyFeed = try? await api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false) {
+        do {
+            let storyFeed = try await api.storyFeed(
+                limit: AppConfiguration.pageSize,
+                unseenOnly: false
+            )
             stories = storyFeed.items
+            storyError = nil
+        } catch {
+            storyError = TaillyValidation.friendlyMessage(for: error)
         }
     }
 
@@ -353,7 +414,20 @@ struct FeedView: View {
 
     private func toggleLike(_ post: Post) async {
         guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        guard !pendingLikeIDs.contains(post.id) else { return }
+        pendingLikeIDs.insert(post.id)
+        defer {
+            pendingLikeIDs.remove(post.id)
+            likeGraceUntil[post.id] = Date().addingTimeInterval(10)
+        }
         let previous = posts[index]
+        posts[index] = previous.withLike(
+            PostLikeState(
+                id: previous.id,
+                likesCount: max(0, previous.likesCount + (previous.isLiked ? -1 : 1)),
+                isLiked: !previous.isLiked
+            )
+        )
         do {
             let state = previous.isLiked
                 ? try await api.unlikePost(postId: previous.id)
@@ -395,6 +469,7 @@ struct FeedView: View {
 private struct PostFeedCard: View {
     let post: Post
     let currentUserId: Int
+    let isLikeWorking: Bool
     let onLike: () async -> Void
     let onOpenComments: () -> Void
     let onOpenUser: () -> Void
@@ -444,6 +519,7 @@ private struct PostFeedCard: View {
                             .foregroundStyle(post.isLiked ? TaillyTheme.accent : .white)
                             .frame(width: 42, height: 42)
                     }
+                    .disabled(isLikeWorking)
                     .accessibilityLabel(post.isLiked ? "Убрать лайк" : "Нравится")
 
                     Button(action: onOpenComments) {

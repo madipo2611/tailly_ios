@@ -77,8 +77,12 @@ final class GraphQLClient: @unchecked Sendable {
 
     /// Returns a fresh access token for transports that authenticate at handshake
     /// time, such as the GraphQL WebSocket connection.
-    func accessTokenForWebSocket() async throws -> String {
-        try await refreshAccessTokenIfNeeded()
+    func accessTokenForWebSocket(forceRefresh: Bool = false) async throws -> String {
+        if forceRefresh {
+            try await refreshAccessToken(force: true, failingAccessToken: nil)
+        } else {
+            try await refreshAccessTokenIfNeeded()
+        }
         guard let token = session.accessToken else {
             throw GraphQLError(message: "Сессия истекла", isAuthenticationFailure: true)
         }
@@ -111,12 +115,28 @@ final class GraphQLClient: @unchecked Sendable {
             try await refreshAccessToken(force: true, failingAccessToken: request.value(forHTTPHeaderField: "Authorization"))
             return try await perform(operation, variables: variables, upload: upload, retryingAfterRefresh: false)
         }
+        if http.statusCode == 401, includeAuthorization {
+            session.signOut()
+            throw GraphQLError(
+                message: "Сессия истекла. Войдите снова.",
+                isAuthenticationFailure: true
+            )
+        }
         guard http.statusCode == 200 else { throw GraphQLError(message: serverErrorMessage(for: http.statusCode)) }
         let payload = try JSONDecoder().decode(GraphQLResponse<Result>.self, from: data)
         if let error = payload.errors?.first {
-            if error.isUnauthenticated, retryingAfterRefresh {
-                try await refreshAccessToken(force: true, failingAccessToken: request.value(forHTTPHeaderField: "Authorization"))
-                return try await perform(operation, variables: variables, upload: upload, retryingAfterRefresh: false)
+            if error.isUnauthenticated {
+                if retryingAfterRefresh {
+                    try await refreshAccessToken(force: true, failingAccessToken: request.value(forHTTPHeaderField: "Authorization"))
+                    return try await perform(operation, variables: variables, upload: upload, retryingAfterRefresh: false)
+                }
+                if includeAuthorization {
+                    session.signOut()
+                    throw GraphQLError(
+                        message: "Сессия истекла. Войдите снова.",
+                        isAuthenticationFailure: true
+                    )
+                }
             }
             throw GraphQLError(message: error.message)
         }
@@ -130,15 +150,32 @@ final class GraphQLClient: @unchecked Sendable {
     }
 
     private func refreshAccessToken(force: Bool, failingAccessToken: String?) async throws {
-        guard let refreshToken = session.refreshToken else {
+        guard session.refreshToken != nil else {
             throw GraphQLError(message: "Сессия истекла. Войдите снова.", isAuthenticationFailure: true)
         }
+        let expectedGeneration = session.sessionGeneration
         do {
             try await refreshCoordinator.refresh { [weak self] in
                 guard let self else { return }
+                if self.session.sessionGeneration != expectedGeneration {
+                    throw GraphQLError(
+                        message: "Сессия изменилась. Повторите запрос.",
+                        isAuthenticationFailure: false
+                    )
+                }
                 if force, let failingAccessToken, self.session.accessToken.map({ "Bearer \($0)" }) != failingAccessToken { return }
                 if !force, let token = self.session.accessToken, !self.jwtExpiresSoon(token) { return }
-                try await self.requestTokenRefresh(refreshToken: refreshToken)
+                guard let refreshToken = self.session.refreshToken else {
+                    throw GraphQLError(
+                        message: "Сессия истекла. Войдите снова.",
+                        isAuthenticationFailure: true
+                    )
+                }
+                let expectedVersion = self.session.sessionVersion
+                try await self.requestTokenRefresh(
+                    refreshToken: refreshToken,
+                    expectedVersion: expectedVersion
+                )
             }
         } catch let error as GraphQLError where error.isAuthenticationFailure {
             session.signOut()
@@ -146,7 +183,7 @@ final class GraphQLClient: @unchecked Sendable {
         }
     }
 
-    private func requestTokenRefresh(refreshToken: String) async throws {
+    private func requestTokenRefresh(refreshToken: String, expectedVersion: Int) async throws {
         struct RefreshResponse: Decodable { let refreshTokens: Tokens }
         struct Tokens: Decodable { let accessToken: String; let refreshToken: String }
         var request = URLRequest(url: endpoint)
@@ -167,19 +204,32 @@ final class GraphQLClient: @unchecked Sendable {
             )
         }
         let payload = try JSONDecoder().decode(GraphQLResponse<RefreshResponse>.self, from: data)
-        if let error = payload.errors?.first {
-            let lower = error.message.lowercased()
+        if payload.errors?.first != nil {
             throw GraphQLError(
                 message: "Сессия истекла. Войдите снова.",
-                isAuthenticationFailure: error.isUnauthenticated
-                    || lower.contains("expired")
-                    || lower.contains("invalid")
+                isAuthenticationFailure: true
             )
         }
         guard let tokens = payload.data?.refreshTokens else {
             throw GraphQLError(message: "Сессия истекла. Войдите снова.", isAuthenticationFailure: true)
         }
-        session.save(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken)
+        guard session.saveRefreshedTokens(
+            accessToken: tokens.accessToken,
+            refreshToken: tokens.refreshToken,
+            expectedVersion: expectedVersion
+        ) else {
+            if session.sessionVersion != expectedVersion {
+                throw GraphQLError(
+                    message: "Сессия изменилась. Повторите запрос.",
+                    isAuthenticationFailure: false
+                )
+            }
+            session.signOut()
+            throw GraphQLError(
+                message: "Не удалось сохранить сессию. Войдите снова.",
+                isAuthenticationFailure: true
+            )
+        }
     }
 
     private func multipartBody(operation: String, variables: [String: JSONValue]?, upload: GraphQLUpload, variablePath: String, boundary: String) throws -> Data {
