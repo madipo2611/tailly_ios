@@ -456,7 +456,7 @@ private struct PostFeedCard: View {
                 }
 
                 if !post.title.isEmpty, post.title.lowercased() != "новый пост" {
-                    Text("\(post.author.username)  \(post.title)")
+                    BlobmojiText(text: "\(post.author.username)  \(post.title)")
                         .font(.subheadline)
                         .foregroundStyle(.white)
                 }

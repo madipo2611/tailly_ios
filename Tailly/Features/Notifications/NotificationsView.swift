@@ -318,7 +318,7 @@ private struct NotificationRow: View {
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
+                    BlobmojiText(text: subtitle)
                         .font(.footnote)
                         .foregroundStyle(TaillyTheme.muted)
                         .lineLimit(2)

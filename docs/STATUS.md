@@ -19,6 +19,7 @@
 - **Профиль:** собственный и чужой, баннер, аватар с кольцом историй, статистика, вкладки `ПУБЛИКАЦИИ / КЛИПЫ / КОЛЛЕКЦИИ`, сетки, подписка/отписка, «Написать», настройки, загрузка аватара, смена пароля.
 - **Коллекции:** сетка, создание, добавление архивных историй, обложка из первой выбранной истории.
 - **Создание:** режимы история/пост/клип, системная камера iOS или PHPicker, превью, подпись, presigned S3-загрузка, модерация клипов.
+- **Blobmoji:** 25 ассетов, парсер shortcode/алиасов, inline-рендер в сообщениях, комментариях, подписях, ленте и уведомлениях, inline-пикер в композерах.
 
 ## API-контракт
 
@@ -50,20 +51,22 @@
 
 ## Проверки в этой среде
 
-- `tree-sitter-swift`: 40 Swift-файлов, 0 синтаксических ошибок.
+- `tree-sitter-swift`: 42 Swift-файла, 0 синтаксических ошибок.
 - GraphQL-валидатор: 63 операции, 0 ошибок по схеме.
 - `project.yml`, `.github/workflows/ios.yml`, Info.plist, privacy manifest и JSON ассетов разобраны валидаторами без ошибок.
+- Реальный Swift 6.4.4 `swiftc -typecheck` (Linux, Fedora-тулчейн + локальные glibc-заголовки) прошёл для `Models.swift`, `GraphQLOperations.swift`, `JSONValue.swift`, `GraphQLClient.swift`, `GraphQLClient+API.swift`, `GraphQLSubscriptionClient.swift`, `UploadEndpointValidator.swift`, `TaillyValidation.swift`, `TaillyDateFormat.swift`, `Blobmoji.swift` — 0 ошибок. Для Linux-проверки использованы заглушки `SessionStore`/`AppConfiguration` и убрана SwiftUI-зависимость environment key.
+- Запуск скомпилированных pure-logic проверок не выполнен: для линковки Linux-раннера не хватает полного GCC/runtime sysroot; typecheck при этом успешен.
 - **Не выполнено:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone. В среде нет macOS/Xcode и подключённого устройства.
 
 ## Известные ограничения и отличия
 
 - Камера использует системный `UIImagePickerController`, а не кастомный Android-подобный overlay с зумом/вспышкой/кольцом записи. Галерея и превью/публикация уже в стиле приложения.
 - VK-реклама из Android не перенесена: нет iOS SDK и решения по рекламному контракту.
-- Кастомные Blobmoji-ассеты не перенесены; используются системные эмодзи.
 - Нет APNs/push-уведомлений.
 - Нет Apple Sign-In и входа через сторонние сервисы.
 - Backend не предоставляет удаление/переименование коллекции и удаление аккаунта; UI эти функции не показывает.
 - Подпись/TestFlight не настроены: нужны Apple Developer account, Team ID, сертификат/профиль или App Store Connect API key.
+- Ручной GitHub Actions workflow `iOS unsigned IPA` собирает неподписанный IPA, но его ещё нужно переподписать через AltStore/SideStore; для TestFlight нужна подписанная сборка.
 - В Gitea нет macOS-раннера; GitHub Actions-воркфлоу требует GitHub-репозиторий или собственный macOS-раннер.
 
 ## Как продолжить
@@ -72,6 +75,6 @@
 2. Проверить на реальном iPhone вход, WebSocket-чат (Origin/handshake), загрузку S3, камеру и фоновое поведение.
 3. Настроить подпись: `DEVELOPMENT_TEAM`, provisioning, затем TestFlight или unsigned IPA + AltStore.
 4. Добавить кастомную AVFoundation-камеру с 30-секундной записью, вспышкой, фокусом и зумом.
-5. Решить, переносить ли Blobmoji и VK-рекламу.
+5. Решить, переносить ли VK-рекламу.
 6. Добавить APNs и серверную доставку push.
 7. Расширить XCTest: WebSocket-фреймы, S3 redirect, optimistic like queue, story timing.

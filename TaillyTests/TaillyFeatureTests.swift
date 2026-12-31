@@ -100,4 +100,36 @@ final class TaillyFeatureTests: XCTestCase {
         XCTAssertNil(session.accessToken)
         XCTAssertNil(session.refreshToken)
     }
+
+    func testBlobmojiSegmentsAndAliases() {
+        XCTAssertEqual(Blobmoji.definitions.count, 25)
+
+        let segments = Blobmoji.segments(in: "Привет :gr: и :unknown:")
+        XCTAssertEqual(segments.count, 4)
+        XCTAssertEqual(segments[0], .text("Привет "))
+        if case .emoji(let definition) = segments[1] {
+            XCTAssertEqual(definition.id, "grin")
+        } else {
+            XCTFail("Expected grin emoji")
+        }
+        XCTAssertEqual(segments[2], .text(" и "))
+        XCTAssertEqual(segments[3], .text(":unknown:"))
+
+        let aliasSegments = Blobmoji.segments(in: ":grin: :he: :heart:")
+        if case .emoji(let first) = aliasSegments[0],
+           case .emoji(let second) = aliasSegments[2],
+           case .emoji(let third) = aliasSegments[4] {
+            XCTAssertEqual(first.id, "grin")
+            XCTAssertEqual(second.id, "heart_eyes")
+            XCTAssertEqual(third.id, "heart_eyes")
+        } else {
+            XCTFail("Expected alias shortcodes to resolve")
+        }
+    }
+
+    func testBlobmojiShortcodeAppend() {
+        XCTAssertEqual(Blobmoji.appending(":gr:", to: ""), ":gr:")
+        XCTAssertEqual(Blobmoji.appending(":gr:", to: "Привет"), "Привет :gr:")
+        XCTAssertEqual(Blobmoji.appending(":gr:", to: "Привет   "), "Привет :gr:")
+    }
 }

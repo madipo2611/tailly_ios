@@ -163,7 +163,7 @@ private struct ChatRow: View {
                     .font(.subheadline.weight(unread ? .bold : .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(chat.lastMessage?.content ?? "Нет сообщений")
+                BlobmojiText(text: chat.lastMessage?.content ?? "Нет сообщений")
                     .font(.footnote)
                     .foregroundStyle(unread ? Color.white.opacity(0.9) : TaillyTheme.muted)
                     .lineLimit(1)

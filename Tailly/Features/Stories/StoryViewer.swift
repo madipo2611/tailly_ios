@@ -178,7 +178,7 @@ struct StoryViewer: View {
 
             VStack(spacing: 10) {
                 if !story.caption.isEmpty {
-                    Text(story.caption)
+                    BlobmojiText(text: story.caption)
                         .font(.subheadline)
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)

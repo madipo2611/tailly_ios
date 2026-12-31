@@ -24,6 +24,8 @@
   <false/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <false/>
+  <key>LSRequiresIPhoneOS</key>
+  <true/>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsArbitraryLoads</key>
@@ -37,8 +39,6 @@
   <string>Камера нужна, чтобы снимать фото и видео для постов, историй и клипов.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Микрофон нужен для записи звука в видео.</string>
-  <key>NSPhotoLibraryAddUsageDescription</key>
-  <string>Доступ нужен, чтобы сохранять созданные медиафайлы.</string>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>Доступ к галерее нужен, чтобы выбирать фото и видео для публикаций и аватара.</string>
   <key>UIFileSharingEnabled</key>

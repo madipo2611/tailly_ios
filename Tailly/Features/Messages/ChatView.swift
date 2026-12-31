@@ -9,6 +9,7 @@ struct ChatView: View {
 
     @State private var messages: [Message] = []
     @State private var draft = ""
+    @State private var showBlobmoji = false
     @State private var peer: User?
     @State private var loadingHistory = true
     @State private var sending = false
@@ -124,7 +125,13 @@ struct ChatView: View {
                     .foregroundStyle(TaillyTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if showBlobmoji {
+                BlobmojiPickerInline(text: $draft)
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                BlobmojiPickerToggle(isExpanded: showBlobmoji) {
+                    showBlobmoji.toggle()
+                }
                 TextField("Сообщение", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
@@ -243,7 +250,7 @@ private struct MessageBubble: View {
         HStack {
             if isOwn { Spacer(minLength: 54) }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: 4) {
-                Text(message.content)
+                BlobmojiText(text: message.content)
                     .font(.body)
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)

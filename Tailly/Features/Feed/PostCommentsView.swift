@@ -12,6 +12,7 @@ struct PostCommentsView: View {
     @State private var currentPost: Post
     @State private var comments: [Comment] = []
     @State private var text = ""
+    @State private var showBlobmoji = false
     @State private var replyingTo: Comment?
     @State private var error: String?
     @State private var loading = true
@@ -117,7 +118,7 @@ struct PostCommentsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
             if !currentPost.title.isEmpty, currentPost.title.lowercased() != "новый пост" {
-                Text(currentPost.title)
+                BlobmojiText(text: currentPost.title)
                     .font(.subheadline.weight(.semibold))
             }
 
@@ -198,7 +199,7 @@ struct PostCommentsView: View {
                         .disabled(workingCommentID == comment.id)
                     }
                 }
-                Text(comment.content)
+                BlobmojiText(text: comment.content)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Ответить") {
@@ -230,7 +231,14 @@ struct PostCommentsView: View {
                 }
             }
 
+            if showBlobmoji {
+                BlobmojiPickerInline(text: $text)
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
+                BlobmojiPickerToggle(isExpanded: showBlobmoji) {
+                    showBlobmoji.toggle()
+                }
                 TextField(
                     replyingTo == nil ? "Комментарий" : "Ответ",
                     text: $text,
