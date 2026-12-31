@@ -2,6 +2,9 @@ name: iOS unsigned IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ios-1.8-parity
 
 jobs:
   build:
