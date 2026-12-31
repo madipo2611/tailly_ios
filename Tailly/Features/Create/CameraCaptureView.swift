@@ -135,6 +135,8 @@ struct CameraCaptureView: View {
                 Spacer()
                 bottomControls
             }
+            .padding(.top, TaillyWindowMetrics.safeAreaInsets.top)
+            .padding(.bottom, TaillyWindowMetrics.safeAreaInsets.bottom)
         }
     }
 

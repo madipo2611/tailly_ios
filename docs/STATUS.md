@@ -1,6 +1,6 @@
 # Tailly iOS — статус и план продолжения
 
-Обновлено: 2026-12-31. Версия приложения: `1.8.0 (11)`, iOS 17+, только iPhone.
+Обновлено: 2026-12-31. Версия приложения: `1.8.0 (12)`, iOS 17+, только iPhone.
 
 ## Состояние
 
@@ -22,6 +22,7 @@
 - **Камера:** AVFoundation-превью, фронтальная/задняя камера, фонарик, фокус по тапу, зум жестом, фото, запись видео по удержанию с лимитом 30 секунд, переключение режимов и подсказки по захвату; аудио записывается при разрешении, иначе видео сохраняется без звука.
 - **Blobmoji:** 25 ассетов, парсер shortcode/алиасов, inline-рендер в сообщениях, комментариях, подписях, ленте и уведомлениях, inline-пикер в композерах.
 - **APNs-каркас:** запрос разрешения, `AppDelegate`/`UNUserNotificationCenter`, регистрация APNs, хранение токена в Keychain, разбор payload для перехода в чат/уведомления и раздел «Уведомления» в настройках. Capability и серверная доставка пока не подключены.
+- **UI и доступность:** вкладки профиля с полноценными hit-targets 44 pt, safe-area для `TaillyScreen`, камеры и экрана создания контента.
 
 ## API-контракт
 
@@ -54,11 +55,11 @@
 
 ## Проверки в этой среде
 
-- `tree-sitter-swift`: 46 Swift-файлов, 0 синтаксических ошибок.
+- `tree-sitter-swift`: 47 Swift-файлов, 0 синтаксических ошибок.
 - GraphQL-валидатор: 63 операции, 0 ошибок по схеме.
 - `project.yml`, `.github/workflows/ios.yml`, Info.plist, privacy manifest и JSON ассетов разобраны валидаторами без ошибок.
 - Реальный Swift 6.4.4 `swiftc -typecheck` (Linux, Fedora-тулчейн + локальные glibc-заголовки) прошёл для `Models.swift`, `GraphQLOperations.swift`, `JSONValue.swift`, `GraphQLClient.swift`, `GraphQLClient+API.swift`, `GraphQLSubscriptionClient.swift`, `UploadEndpointValidator.swift`, `TaillyValidation.swift`, `TaillyDateFormat.swift`, `Blobmoji.swift`, `AppConfiguration.swift`, настоящего `SessionStore.swift` (с заглушками Combine/Security) и обоих XCTest-файлов через `@testable`-модуль — 0 ошибок. Для Linux убрана SwiftUI-зависимость environment key, Combine/Security заменены заглушками.
-- Полная компиляция `swiftc -c` всех 44 файлов приложения (включая `CameraCaptureView.swift` и APNs-каркас) и обоих XCTest-файлов через Apple-совместимые заглушки SwiftUI/UIKit/AVFoundation/PhotosUI/CoreTransferable/Security/Combine/UserNotifications — 0 ошибок и предупреждений в файлах проекта; для тестов включён `@testable`.
+- Полная компиляция `swiftc -c` всех 45 файлов приложения (включая `CameraCaptureView.swift` и APNs-каркас) и обоих XCTest-файлов через Apple-совместимые заглушки SwiftUI/UIKit/AVFoundation/PhotosUI/CoreTransferable/Security/Combine/UserNotifications — 0 ошибок и предупреждений в файлах проекта; для тестов включён `@testable`.
 - Запуск скомпилированных pure-logic проверок не выполнен: для линковки Linux-раннера не хватает полного GCC/runtime sysroot; typecheck при этом успешен.
 - **Не выполнено локально:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone и реальная проверка AVFoundation-камеры/APNs. В рабочей среде нет macOS/Xcode; сборка запускается через GitHub Actions, а APNs-токен и доставка требуют Apple Developer.
 

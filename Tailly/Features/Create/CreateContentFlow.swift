@@ -52,6 +52,8 @@ struct CreateContentFlow: View {
                     composeContent
                 }
             }
+            .padding(.top, TaillyWindowMetrics.safeAreaInsets.top)
+            .padding(.bottom, TaillyWindowMetrics.safeAreaInsets.bottom)
             if loadingMedia {
                 blockingOverlay("Подготовка…")
             }

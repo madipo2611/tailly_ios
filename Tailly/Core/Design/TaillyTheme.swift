@@ -65,11 +65,10 @@ struct TaillyScreen<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            NebulaBackground()
-            content
-        }
-        .foregroundStyle(.white)
-        .tint(TaillyTheme.accent)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TaillyTheme.background.ignoresSafeArea())
+            .foregroundStyle(.white)
+            .tint(TaillyTheme.accent)
     }
 }

@@ -156,7 +156,7 @@ struct ProfileMediaTabs: View {
     @Binding var selected: ProfileMediaTab
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             ForEach(ProfileMediaTab.allCases) { tab in
                 Button {
                     selected = tab
@@ -167,14 +167,22 @@ struct ProfileMediaTabs: View {
                             weight: selected == tab ? .bold : .medium
                         ))
                         .foregroundStyle(selected == tab ? TaillyTheme.accent : TaillyTheme.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .background(
+                            selected == tab
+                                ? TaillyTheme.accent.opacity(0.14)
+                                : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(selected == tab ? "Выбрано" : "")
+                .accessibilityAddTraits(selected == tab ? [.isSelected] : [])
             }
-            Spacer()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
     }
 }
 

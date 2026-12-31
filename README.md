@@ -31,7 +31,7 @@ xcodegen generate
 open Tailly.xcodeproj
 ```
 
-Для запуска на симуляторе выберите схему `Tailly`. Для установки на iPhone задайте `DEVELOPMENT_TEAM` в `project.yml` или подпишите проект в Xcode. Версия приложения: `1.8.0 (11)`.
+Для запуска на симуляторе выберите схему `Tailly`. Для установки на iPhone задайте `DEVELOPMENT_TEAM` в `project.yml` или подпишите проект в Xcode. Версия приложения: `1.8.0 (12)`.
 
 Запуск тестов из консоли:
 
