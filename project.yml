@@ -20,12 +20,6 @@ targets:
       - path: Tailly
         excludes:
           - Resources/Info.plist
-          - Resources/Assets.xcassets
-          - Resources/PrivacyInfo.xcprivacy
-      - path: Tailly/Resources/Assets.xcassets
-        buildPhase: resources
-      - path: Tailly/Resources/PrivacyInfo.xcprivacy
-        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ru.tailly.ios
