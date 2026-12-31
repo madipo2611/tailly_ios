@@ -2,24 +2,57 @@ name: iOS CI
 
 on:
   push:
-    paths: [tailly_ios/**]
   pull_request:
-    paths: [tailly_ios/**]
   workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: macos-15
-    # Убираем defaults с working-directory
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
-      
+
+      - name: Show XcodeGen version
+        run: xcodegen --version
+
       - name: Generate project
         run: xcodegen generate
-        # xcodegen ищет project.yml в текущей директории (корень)
-      
+
+      - name: Select available iPhone simulator
+        id: simulator
+        run: |
+          name=$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ {gsub(/^[ \t]+|[ \t]+$/, "", $1); print $1; exit}')
+          if [ -z "$name" ]; then
+            echo "No available iPhone simulator" >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $name"
+
       - name: Build and test
-        run: xcodebuild test -project Tailly.xcodeproj -scheme Tailly -destination 'platform=iOS Simulator,name=iPhone 17'
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Tailly.xcodeproj \
+            -scheme Tailly \
+            -destination "platform=iOS Simulator,name=${{ steps.simulator.outputs.name }}" \
+            -destination-timeout 120 \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults
+          path: TestResults.xcresult
+          if-no-files-found: ignore

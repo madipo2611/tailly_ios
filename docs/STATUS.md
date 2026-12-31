@@ -1,70 +1,77 @@
 # Tailly iOS — статус и план продолжения
 
-Обновлено: 2026-08-27. Репозиторий-каркас: `E:\devops\tailly_ios`.
+Обновлено: 2026-12-31. Версия приложения: `1.8.0 (11)`, iOS 17+, только iPhone.
 
-## Цель
+## Состояние
 
-Нативное iOS-приложение социальной сети Tailly на Swift/SwiftUI: лента постов, клипы, истории, профиль, создание контента, уведомления и realtime-сообщения. Backend не меняется: публичный вход — GraphQL gateway в `tailly_back_v2`, который сам обращается к микросервисам.
+Проект переработан из минимального SwiftUI-каркаса в функциональный клиент Tailly, ориентированный на паритет с Android `1.8.0`.
 
-## Что сделано
+Реализовано:
 
-- Создан воспроизводимый XcodeGen-проект (`project.yml`), iOS 17+, bundle id `ru.tailly.ios`.
-- Создано SwiftUI-приложение с тёмной Nebula-темой, повторяющей визуальное направление Android-клиента.
-- Реализованы: безопасное хранение access/refresh JWT в Keychain, восстановление сессии, вход/регистрация, упреждающее обновление JWT (`refreshTokens`) и generic HTTP GraphQL client с Bearer header.
-- Лента выполняет реальные GraphQL-запросы `postsPaginated` и `storyFeed`, содержит fullscreen viewer историй с автопрогрессом, фиксацией просмотра через `markStoriesSeen`, реакциями и текстовыми ответами; клипы — `clips`; профиль получает `me`, редактируется через `updateProfile` и поддерживает смену пароля.
-- Реализован раздел «Интересное»: смешанная рекомендательная лента `exploreFeed`, фильтры фото/клипов, бесконечная пагинация и запись события просмотра в recommender через gateway.
-- Transport: single-flight refresh-token для конкурентных запросов, повтор одного запроса после HTTP `401`/GraphQL `UNAUTHENTICATED`, а также `URLSession` GraphQL multipart upload (`performUpload`) для `Upload`.
-- В ленте: реальные like/unlike с optimistic update, pagination, просмотр комментариев, их отправка и ответы на комментарии; действия like/comment отправляются в recommender.
-- Добавлен задел WebSocket-клиента, GitHub Actions с macOS runner и URLProtocol unit-тесты GraphQL transport (успешный ответ, offline-состояние, multipart Upload и `UNAUTHENTICATED` refresh/retry).
+- **Оболочка:** один корневой `NavigationStack`, пять вкладок (`Лента`, `Интересное`, `Клипы`, `Сообщения`, `Профиль`), плавающая кнопка создания, скрытие вкладок на вложенных маршрутах.
+- **Авторизация:** вход/регистрация, восстановление сессии, Keychain, refresh JWT, понятные ошибки, защита от ложного выхода при неверном логине.
+- **Лента:** меню, колокольчик, «Ваша история», кольца историй, рекомендации с `FollowButton`, посты, лайки, комментарии, удаление своих постов, 30-секундное обновление и пагинация.
+- **Истории:** просмотр фото/видео, прогресс, тапы влево/вправо, удержание с паузой, реакции, ответы, просмотры, удаление своих историй, передача `markStoriesSeen` с фактической длительностью.
+- **Интересное:** 30 рекомендаций, сетка 2×2, `view`/`interested`/`not_interested`, полноэкранные просмотрщики поста и клипа.
+- **Клипы:** вертикальный pager, AVPlayer/AVPlayerLooper, лайки, комментарии (с паузой), удаление своих, модерация, обновление раз в 30 секунд.
+- **Сообщения:** список с поиском, 6-секундное обновление, чат, история, отправка, статусы, автопрокрутка и `graphql-transport-ws` подписка с Bearer-заголовком и Origin.
+- **Уведомления:** фильтры, объединение, сортировка, отметка прочитанными, 8-секундное обновление.
+- **Профиль:** собственный и чужой, баннер, аватар с кольцом историй, статистика, вкладки `ПУБЛИКАЦИИ / КЛИПЫ / КОЛЛЕКЦИИ`, сетки, подписка/отписка, «Написать», настройки, загрузка аватара, смена пароля.
+- **Коллекции:** сетка, создание, добавление архивных историй, обложка из первой выбранной истории.
+- **Создание:** режимы история/пост/клип, системная камера iOS или PHPicker, превью, подпись, presigned S3-загрузка, модерация клипов.
 
-## Важный API-контракт
+## API-контракт
 
 Источник истины: `tailly_back_v2/internal/http/graph/schema.graphql`.
 
-| Назначение | Endpoint / операция | Статус iOS |
-| --- | --- | --- |
-| HTTP GraphQL | `https://tailly.ru/query` | подключён |
-| Авторизация | `login`, `register`, `refreshTokens`, `me`, `updateProfile`, `changePassword` | подключены; single-flight refresh и retry подключены |
-| Посты | `postsPaginated`, `createPost`, comments, likes | pagination, optimistic likes, комментарии и ответы подключены; фото-пост создаётся через multipart Upload |
-| Истории | `storyFeed`, `userStories`, create/seen/reactions/replies | лента, fullscreen viewer, mark seen, реакции и текстовые ответы подключены |
-| Клипы | `clips`, comments, likes, `createClip` | чтение, likes, комментарии и базовая загрузка видео подключены |
-| Интересное | `exploreFeed`, `recordExploreInteraction` | подключён базовый список/filters/view event |
-| Диалоги | `getUserChats`, `getChatMessages`, send/status | контракт описан, UI не подключён |
-| WS GraphQL | `wss://tailly.ru/ws`, `messageStream(userId:)` | задел есть, нужна protocol-проверка |
+Все 63 строковые GraphQL-операции в `Tailly/Core/Networking/GraphQLOperations.swift` проверены Node-валидатором `graphql` по актуальной схеме backend: ошибок нет.
 
-Android использует Apollo и URL `wss://tailly.ru/ws?token=<JWT>`. Web-клиент использует `subscriptions-transport-ws`; Go gateway (`gqlgen`) не фиксирует явно subprotocol. До включения realtime в iOS надо снять handshake в staging и выбрать совместимый протокол: `graphql-ws` либо `graphql-transport-ws`. Не отправлять сообщения по самодельному протоколу.
+Покрыты:
 
-## Архитектура
+- `login`, `register`, `refreshTokens`, `me`, `updateProfile`, `uploadAvatar`, `changePassword`;
+- посты, комментарии, лайки, удаление;
+- presigned upload: `createMediaUpload`, `createPostFromUpload`, `createClip`, `createStory`;
+- истории, просмотры, реакции, ответы, удаление, коллекции;
+- клипы, комментарии, лайки, удаление;
+- `exploreFeed`, `recordExploreInteraction`;
+- чаты, сообщения, статусы, `messageStream`;
+- уведомления и отметка прочитанными;
+- подписки, подписчики, профили пользователей.
 
-```
-SwiftUI feature views
-        ↓
-GraphQLClient / GraphQLSubscriptionClient
-        ↓ HTTPS / WSS
-tailly_back_v2 GraphQL gateway
-        ↓ gRPC
-stories · clips · messages · subscribers · recommender
-```
+## Безопасность
 
-Принципы: UI отделён по `Features`, DTO пока совпадают с GraphQL-полями, токены только в Keychain, сетевые URL в `AppConfiguration`. Внешние UI-компоненты сознательно не добавлены: базовый дизайн системный и не создаёт цепочку зависимостей для CI.
+- JWT только в Keychain; service-ключ и `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; миграция старых токенов без service; очистка при выходе.
+- Авторизация WebSocket в `Authorization`-заголовке, токен не попадает в URL.
+- Presigned S3: HTTPS, точный allowlist `s3.regru.cloud`, порт 443 или отсутствует, без userinfo, без redirects, повторная проверка host ответа; токены не отправляются в S3.
+- Лимиты 20/100 МБ и MIME-проверки до запроса; изображения нормализуются в JPEG; HEIC/HEIF и WebM отклоняются.
+- ATS без исключений; `allowBackup`-аналог — отключённый file sharing и privacy manifest; лимиты камеры 30 секунд.
+- Временные видео имеют file protection и удаляются при уходе/успехе/отмене.
+- Сессия очищается при невалидном refresh; после выхода RootView возвращает экран входа.
 
-## План работ
+## Проверки в этой среде
 
-1. **Стабилизировать transport:** single-flight refresh, `UNAUTHENTICATED` retry, multipart Upload, понятные offline/server error-сообщения и XCTest URLProtocol-моки готовы; добавить тест конкурентного refresh.
-2. **Завершить auth/profile:** редактирование профиля, logout, регистрация и `me` подключены; далее подписки, Keychain migration и тесты.
-3. **Лента и «Интересное»:** post pagination, optimistic likes, комментарии и ответы готовы; далее просмотр поста/клипа, image caching, accessibility и события like/comment/skip в recommender.
-4. **Истории:** viewer с автопрогрессом, mark seen, реакции и текстовые ответы готовы; далее камера/медиапикер, upload, архив/highlights.
-5. **Клипы:** базовая загрузка видео, comments и likes готовы; далее AVPlayer, автозапуск/prefetch и обработка ошибок HLS/preview.
-6. **Сообщения:** подтвердить WS протокол на staging, chats/messages/send/status, lifecycle reconnect/backoff, deduplication и background notifications.
-7. **Качество/release:** XCTest network mocks, UI tests, GraphQL schema/code generation (Apollo iOS или custom), CI signing secrets, TestFlight workflow, privacy manifest, push (APNs).
+- `tree-sitter-swift`: 40 Swift-файлов, 0 синтаксических ошибок.
+- GraphQL-валидатор: 63 операции, 0 ошибок по схеме.
+- `project.yml`, `.github/workflows/ios.yml`, Info.plist, privacy manifest и JSON ассетов разобраны валидаторами без ошибок.
+- **Не выполнено:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone. В среде нет macOS/Xcode и подключённого устройства.
 
-## Как продолжить в новом диалоге
+## Известные ограничения и отличия
 
-1. Открыть этот файл и `README.md`.
-2. Не сканировать `tailly_android/**/build`, `tailly_android/.gradle`, `tailly_front_v2/node_modules`, `dist` и другие generated/cache каталоги.
-3. Сверять каждую операцию с `tailly_back_v2/internal/http/graph/schema.graphql` и Android `.graphql` файлами; менять backend только по отдельному запросу.
-4. Ближайшая рекомендуемая задача: реализовать refresh и проверить WebSocket subprotocol против staging — это разблокирует безопасный realtime-слой.
+- Камера использует системный `UIImagePickerController`, а не кастомный Android-подобный overlay с зумом/вспышкой/кольцом записи. Галерея и превью/публикация уже в стиле приложения.
+- VK-реклама из Android не перенесена: нет iOS SDK и решения по рекламному контракту.
+- Кастомные Blobmoji-ассеты не перенесены; используются системные эмодзи.
+- Нет APNs/push-уведомлений.
+- Нет Apple Sign-In и входа через сторонние сервисы.
+- Backend не предоставляет удаление/переименование коллекции и удаление аккаунта; UI эти функции не показывает.
+- Подпись/TestFlight не настроены: нужны Apple Developer account, Team ID, сертификат/профиль или App Store Connect API key.
+- В Gitea нет macOS-раннера; GitHub Actions-воркфлоу требует GitHub-репозиторий или собственный macOS-раннер.
 
-## CI и подпись
+## Как продолжить
 
-Workflow `.github/workflows/ios.yml` генерирует `.xcodeproj` из `project.yml` и запускает `xcodebuild test` на macOS. Для архива/TestFlight потребуется Apple Developer account, Team ID, certificate/profile или App Store Connect API key. Их нужно добавить в GitHub Secrets; никаких ключей в репозиторий.
+1. Запустить `xcodegen generate` на Mac и `xcodebuild test`; исправить ошибки компиляции, которые невозможно проверить без SwiftUI/Xcode.
+2. Проверить на реальном iPhone вход, WebSocket-чат (Origin/handshake), загрузку S3, камеру и фоновое поведение.
+3. Настроить подпись: `DEVELOPMENT_TEAM`, provisioning, затем TestFlight или unsigned IPA + AltStore.
+4. Добавить кастомную AVFoundation-камеру с 30-секундной записью, вспышкой, фокусом и зумом.
+5. Решить, переносить ли Blobmoji и VK-рекламу.
+6. Добавить APNs и серверную доставку push.
+7. Расширить XCTest: WebSocket-фреймы, S3 redirect, optimistic like queue, story timing.

@@ -1,15 +1,75 @@
 import SwiftUI
 
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: opacity
+        )
+    }
+}
+
 enum TaillyTheme {
-    static let background = Color(red: 7/255, green: 10/255, blue: 20/255)
-    static let surface = Color(red: 15/255, green: 21/255, blue: 39/255)
-    static let card = Color(red: 19/255, green: 26/255, blue: 47/255)
-    static let accent = Color(red: 185/255, green: 92/255, blue: 1)
-    static let cyan = Color(red: 50/255, green: 230/255, blue: 1)
-    static let muted = Color(red: 139/255, green: 147/255, blue: 167/255)
+    static let background = Color(hex: 0x070A14)
+    static let surface = Color(hex: 0x0F1527)
+    static let card = Color(hex: 0x131A2F)
+    static let cardSoft = Color(hex: 0x18213A)
+    static let input = Color(hex: 0x0C1020)
+    static let accent = Color(hex: 0xB95CFF)
+    static let accentSoft = Color(hex: 0x8B5CF6)
+    static let cyan = Color(hex: 0x32E6FF)
+    static let muted = Color(hex: 0x8B93A7)
+    static let border = Color(hex: 0x2A3150)
+    static let success = Color(hex: 0x34D399)
+    static let danger = Color(hex: 0xFF6B6B)
+    static let navBackground = Color(hex: 0x0A0E1A).opacity(0.8)
+    static let profileBannerStart = Color(hex: 0x141B31)
+    static let profileBannerEnd = Color(hex: 0x0A0E18)
+    static let backgroundTop = Color(hex: 0x11152A)
+    static let backgroundBottom = Color(hex: 0x06080F)
+    static let cornerRadius: CGFloat = 24
+
+    static let accentGradient = LinearGradient(
+        colors: [accent, accentSoft],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    static let panelGradient = LinearGradient(
+        colors: [cardSoft, card],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    static let profileBannerGradient = LinearGradient(
+        colors: [profileBannerStart, profileBannerEnd],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+}
+
+struct NebulaBackground: View {
+    var body: some View {
+        TaillyTheme.background.ignoresSafeArea()
+    }
 }
 
 struct TaillyScreen<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View { content.background(TaillyTheme.background.ignoresSafeArea()) }
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ZStack {
+            NebulaBackground()
+            content
+        }
+        .foregroundStyle(.white)
+        .tint(TaillyTheme.accent)
+    }
 }

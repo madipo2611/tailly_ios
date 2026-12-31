@@ -1,0 +1,103 @@
+import XCTest
+@testable import Tailly
+
+final class TaillyFeatureTests: XCTestCase {
+    func testUsernameValidationUsesUTF8ByteBounds() {
+        XCTAssertNotNil(TaillyValidation.usernameError(""))
+        XCTAssertNotNil(TaillyValidation.usernameError("ab"))
+        XCTAssertNil(TaillyValidation.usernameError("abc"))
+        XCTAssertNil(TaillyValidation.usernameError("Андрей"))
+        XCTAssertNil(TaillyValidation.usernameError(String(repeating: "a", count: 30)))
+        XCTAssertNotNil(TaillyValidation.usernameError(String(repeating: "a", count: 31)))
+    }
+
+    func testEmailValidation() {
+        XCTAssertNil(TaillyValidation.emailError("user@example.com"))
+        XCTAssertNotNil(TaillyValidation.emailError("user"))
+        XCTAssertNotNil(TaillyValidation.emailError("user@"))
+        XCTAssertNotNil(TaillyValidation.emailError("user@example."))
+    }
+
+    func testPasswordValidationUsesRuneAndUTF8Bounds() {
+        XCTAssertNotNil(TaillyValidation.passwordError("1234567"))
+        XCTAssertNil(TaillyValidation.passwordError("12345678"))
+        XCTAssertNil(TaillyValidation.passwordError("пароль12"))
+        XCTAssertNotNil(TaillyValidation.passwordError(String(repeating: "a", count: 73)))
+    }
+
+    func testFriendlyErrorMapsInvalidCredentials() {
+        let message = TaillyValidation.friendlyMessage(
+            for: GraphQLError(message: "invalid email or password")
+        )
+        XCTAssertEqual(message, "Неверный email или пароль.")
+    }
+
+    func testUploadEndpointValidationAcceptsOnlyAllowlistedS3HTTPS() throws {
+        XCTAssertNoThrow(try UploadEndpointValidator.validate("https://s3.regru.cloud/path?signature=x"))
+        XCTAssertNoThrow(try UploadEndpointValidator.validate("https://s3.regru.cloud:443/path"))
+
+        for value in [
+            "http://s3.regru.cloud/path",
+            "https://evil.example/path",
+            "https://s3.regru.cloud.evil.example/path",
+            "https://user:pass@s3.regru.cloud/path",
+            "https://s3.regru.cloud:8443/path",
+            "https://s3.regru.cloud./path"
+        ] {
+            XCTAssertThrowsError(try UploadEndpointValidator.validate(value), value)
+        }
+    }
+
+    func testDateFormattingParsesAndRejectsInvalidValues() {
+        XCTAssertNotNil(TaillyDateFormat.date(from: "2026-12-31T10:00:00Z"))
+        XCTAssertNotNil(TaillyDateFormat.date(from: "2026-12-31T10:00:00.123Z"))
+        XCTAssertNil(TaillyDateFormat.date(from: "not-a-date"))
+        XCTAssertEqual(TaillyDateFormat.relative("not-a-date"), "")
+    }
+
+    func testModelsDecodeServerPayloads() throws {
+        struct MePayload: Decodable { let me: Me }
+        let me = try JSONDecoder().decode(
+            MePayload.self,
+            from: Data("""
+            {"me":{"id":1,"email":"a@example.com","username":"andy","avatar":"","followersCount":2,"followingCount":3}}
+            """.utf8)
+        ).me
+        XCTAssertEqual(me.id, 1)
+        XCTAssertNil(me.emailConfirmedAt)
+
+        struct ChatsPayload: Decodable { let chats: [Chat] }
+        let chats = try JSONDecoder().decode(
+            ChatsPayload.self,
+            from: Data("""
+            {"chats":[{"id":7,"user1Id":1,"user2Id":2,"unreadCount":4,"createdAt":"2026-12-31T10:00:00Z","updatedAt":"2026-12-31T10:01:00Z","participant":{"id":2,"username":"friend","avatar":""},"lastMessage":{"id":9,"chatId":7,"senderId":2,"receiverId":1,"content":"hello","status":"SENT","createdAt":"2026-12-31T10:01:00Z"}}]}
+            """.utf8)
+        ).chats
+        XCTAssertEqual(chats.first?.participant?.username, "friend")
+        XCTAssertEqual(chats.first?.lastMessage?.content, "hello")
+
+        struct ClipPayload: Decodable { let clip: Clip }
+        let clip = try JSONDecoder().decode(
+            ClipPayload.self,
+            from: Data("""
+            {"clip":{"id":5,"title":"clip","videoUrl":"https://example.com/video.mp4","thumbnailUrl":"https://example.com/p.jpg","commentsCount":1,"likesCount":2,"isLiked":false,"createdAt":"2026-12-31T10:00:00Z","moderationStatus":"APPROVED","moderationReason":"","author":{"id":3,"username":"creator","avatar":""}}}
+            """.utf8)
+        ).clip
+        XCTAssertEqual(clip.title, "clip")
+        XCTAssertEqual(clip.moderationStatus, "APPROVED")
+    }
+
+    func testSessionStoreRoundTripAndSignOut() {
+        let session = SessionStore()
+        session.signOut()
+        defer { session.signOut() }
+
+        session.save(accessToken: "access", refreshToken: "refresh")
+        XCTAssertEqual(session.accessToken, "access")
+        XCTAssertEqual(session.refreshToken, "refresh")
+
+        session.signOut()
+        XCTAssertNil(session.accessToken)
+        XCTAssertNil(session.refreshToken)
+    }
+}

@@ -1,236 +1,263 @@
 import SwiftUI
 
 struct ProfileView: View {
-    @EnvironmentObject private var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.graphQLClient) private var api
-    @State private var me: Me?
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var session: SessionStore
+
+    @Binding var me: Me
+    let isPushed: Bool
+
+    @State private var posts: [Post] = []
+    @State private var clips: [Clip] = []
+    @State private var highlights: [Highlight] = []
+    @State private var stories: [Story] = []
+    @State private var selectedTab: ProfileMediaTab = .posts
+    @State private var loading = true
     @State private var error: String?
-    @State private var isEditing = false
-    @State private var isChangingPassword = false
+    @State private var storySelection: StoryViewerSelection?
+    @State private var modal: ProfileModal?
+    @State private var highlightLoadingID: Int?
 
     var body: some View {
-        NavigationStack {
-            TaillyScreen {
-                Group {
-                    if let me {
-                        VStack(spacing: 18) {
-                            avatar(for: me)
-                            Text(me.username).font(.title.bold())
-                            Text(me.email).foregroundStyle(TaillyTheme.muted)
-                            HStack(spacing: 36) {
-                                Stat(value: me.followersCount, label: "подписчиков")
-                                Stat(value: me.followingCount, label: "подписок")
-                            }
-                            Divider()
-                            Button("Редактировать профиль") { isEditing = true }
-                                .buttonStyle(.borderedProminent)
-                            Button("Изменить пароль") { isChangingPassword = true }
-                                .buttonStyle(.bordered)
-                            ContentUnavailableView(
-                                "Публикации",
-                                systemImage: "square.grid.2x2",
-                                description: Text("Посты профиля будут подключены следующим шагом.")
-                            )
-                            Button("Выйти", role: .destructive) { session.signOut() }
-                                .buttonStyle(.bordered)
-                        }
-                        .padding()
-                    } else if let error {
-                        ContentUnavailableView("Не удалось загрузить профиль", systemImage: "person.crop.circle.badge.exclamationmark", description: Text(error))
+        TaillyScreen {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ProfileHeaderView(
+                        username: me.username,
+                        avatar: me.avatar,
+                        postsCount: posts.count,
+                        followersCount: me.followersCount,
+                        followingCount: me.followingCount,
+                        stories: stories,
+                        isOwn: true,
+                        showsSettings: !isPushed,
+                        isPushed: isPushed,
+                        onBack: { dismiss() },
+                        onOpenStories: { openStories() },
+                        onOpenFollowers: { router.push(.followers(me.id)) },
+                        onOpenFollowing: { router.push(.following(me.id)) },
+                        onSettings: { router.openSettings() },
+                        onLogout: { session.signOut() }
+                    )
+                    ProfileMediaTabs(selected: $selectedTab)
+                    if let error {
+                        TaillyErrorBanner(message: error)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 10)
+                    }
+                    if loading && posts.isEmpty && clips.isEmpty && highlights.isEmpty {
+                        TaillyLoader()
+                            .padding(.top, 36)
                     } else {
-                        ProgressView()
+                        mediaContent
                     }
                 }
             }
-            .navigationTitle("Профиль")
+            .refreshable { await load() }
         }
-        .task { await load() }
-        .sheet(isPresented: $isEditing) {
-            if let me {
-                EditProfileSheet(me: me) { updated in
-                    self.me = updated
-                    isEditing = false
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .task(id: router.contentRevision) {
+            await load()
+        }
+        .task {
+            handleRequestedTab()
+        }
+        .onChange(of: router.profileTabRequest) { _, _ in
+            handleRequestedTab()
+        }
+        .fullScreenCover(item: $storySelection, onDismiss: {
+            Task { await load() }
+        }) { selection in
+            StoryViewer(selection: selection, currentUserId: me.id)
+        }
+        .sheet(item: $modal) { modal in
+            switch modal {
+            case .post(let post):
+                PostCommentsView(
+                    post: post,
+                    currentUserId: me.id,
+                    onPostUpdated: { updatePost($0) },
+                    onPostDeleted: {
+                        removePost(id: post.id)
+                        self.modal = nil
+                    }
+                )
+                .presentationDetents([.fraction(0.9)])
+                .presentationBackground(TaillyTheme.background)
+            case .clip(let clip):
+                ClipViewerSheet(
+                    clip: clip,
+                    currentUserId: me.id,
+                    onUpdated: { updateClip($0) },
+                    onDeleted: {
+                        removeClip(id: clip.id)
+                        self.modal = nil
+                    }
+                )
+                .presentationDetents([.large])
+                .presentationBackground(TaillyTheme.background)
+            case .highlight(let context):
+                HighlightEditor(highlight: context.highlight) { saved in
+                    applyHighlight(saved)
+                    self.modal = nil
                 }
+                .presentationDetents([.large])
+                .presentationBackground(TaillyTheme.background)
             }
         }
-        .sheet(isPresented: $isChangingPassword) { ChangePasswordSheet() }
     }
 
     @ViewBuilder
-    private func avatar(for me: Me) -> some View {
-        if let url = URL(string: me.avatar), !me.avatar.isEmpty {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                avatarPlaceholder(for: me)
+    private var mediaContent: some View {
+        switch selectedTab {
+        case .posts:
+            if posts.isEmpty {
+                emptyMessage("Пока нет публикаций")
+            } else {
+                ProfilePostsGrid(posts: posts) { post in
+                    modal = .post(post)
+                }
             }
-            .frame(width: 96, height: 96)
-            .clipShape(Circle())
-        } else {
-            avatarPlaceholder(for: me)
+        case .clips:
+            if clips.isEmpty {
+                emptyMessage("Пока нет клипов")
+            } else {
+                ProfileClipsGrid(clips: clips) { clip in
+                    modal = .clip(clip)
+                }
+            }
+        case .collections:
+            ProfileHighlightsGrid(
+                highlights: highlights,
+                isOwn: true,
+                onOpen: { highlight in
+                    Task { await openHighlight(highlight) }
+                },
+                onCreate: {
+                    modal = .highlight(HighlightEditorContext(highlight: nil))
+                },
+                onAdd: { highlight in
+                    modal = .highlight(HighlightEditorContext(highlight: highlight))
+                }
+            )
         }
     }
 
-    private func avatarPlaceholder(for me: Me) -> some View {
-        Circle().fill(TaillyTheme.card).frame(width: 96, height: 96)
-            .overlay(Text(String(me.username.prefix(1)).uppercased()).font(.largeTitle))
+    private func emptyMessage(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(TaillyTheme.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+    }
+
+    private func openStories() {
+        guard !stories.isEmpty else { return }
+        let user = User(id: me.id, username: me.username, avatar: me.avatar)
+        storySelection = StoryViewerSelection(
+            groups: [StoryViewerGroup(author: user, stories: stories)],
+            initialGroupIndex: 0,
+            allowDelete: true
+        )
+    }
+
+    private func openHighlight(_ highlight: Highlight) async {
+        guard highlightLoadingID == nil else { return }
+        highlightLoadingID = highlight.id
+        defer { highlightLoadingID = nil }
+        do {
+            let page = try await api.highlightStories(highlightId: highlight.id, limit: 20)
+            guard !page.stories.isEmpty else {
+                error = "Не удалось открыть подборку"
+                return
+            }
+            storySelection = StoryViewerSelection(
+                groups: [StoryViewerGroup(author: highlight.owner, stories: page.stories)],
+                initialGroupIndex: 0,
+                allowDelete: false
+            )
+            error = nil
+        } catch {
+            self.error = "Не удалось открыть подборку"
+        }
+    }
+
+    private func applyHighlight(_ saved: Highlight) {
+        if let index = highlights.firstIndex(where: { $0.id == saved.id }) {
+            highlights[index] = saved
+        } else {
+            highlights.insert(saved, at: 0)
+        }
+    }
+
+    private func handleRequestedTab() {
+        guard let request = router.profileTabRequest else { return }
+        selectedTab = request
+        router.profileTabRequest = nil
     }
 
     private func load() async {
+        loading = true
+        defer { loading = false }
+        var firstError: String?
+
         do {
-            let response: MeResponse = try await api.perform(GraphQLOperations.me)
-            me = response.me
-            error = nil
+            posts = try await api.userPosts(userId: me.id)
         } catch {
-            self.error = error.localizedDescription
+            firstError = TaillyValidation.friendlyMessage(for: error)
         }
-    }
-}
-
-private struct EditProfileSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.graphQLClient) private var api
-    let me: Me
-    let onSaved: (Me) -> Void
-    @State private var username: String
-    @State private var email: String
-    @State private var avatar: String
-    @State private var error: String?
-    @State private var isSaving = false
-
-    init(me: Me, onSaved: @escaping (Me) -> Void) {
-        self.me = me
-        self.onSaved = onSaved
-        _username = State(initialValue: me.username)
-        _email = State(initialValue: me.email)
-        _avatar = State(initialValue: me.avatar)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Профиль") {
-                    TextField("Имя пользователя", text: $username)
-                        .textInputAutocapitalization(.never)
-                    TextField("Email", text: $email)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.emailAddress)
-                    TextField("Ссылка на аватар", text: $avatar)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
-                }
-            }
-            .navigationTitle("Редактировать")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Сохранение…" : "Сохранить") { Task { await save() } }
-                        .disabled(isSaving || username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
-    }
-
-    private func save() async {
-        isSaving = true
-        defer { isSaving = false }
         do {
-            let response: UpdateProfileResponse = try await api.perform(GraphQLOperations.updateProfile, variables: [
-                "username": .string(username.trimmingCharacters(in: .whitespacesAndNewlines)),
-                "email": .string(email.trimmingCharacters(in: .whitespacesAndNewlines)),
-                "avatar": .string(avatar.trimmingCharacters(in: .whitespacesAndNewlines))
-            ])
-            onSaved(Me(user: response.updateProfile))
+            clips = try await api.userClips(userId: me.id, limit: 30, offset: 0)
         } catch {
-            self.error = error.localizedDescription
+            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
         }
-    }
-}
-
-private struct ChangePasswordSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.graphQLClient) private var api
-    @State private var oldPassword = ""
-    @State private var newPassword = ""
-    @State private var confirmation = ""
-    @State private var error: String?
-    @State private var isSaving = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Новый пароль") {
-                    SecureField("Текущий пароль", text: $oldPassword)
-                    SecureField("Новый пароль", text: $newPassword)
-                    SecureField("Повторите новый пароль", text: $confirmation)
-                }
-                if let error { Section { Text(error).foregroundStyle(.red) } }
-            }
-            .navigationTitle("Сменить пароль")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Сохранение…" : "Сохранить") { Task { await save() } }
-                        .disabled(isSaving || oldPassword.isEmpty || newPassword.isEmpty || confirmation.isEmpty)
-                }
-            }
-        }
-    }
-
-    private func save() async {
-        guard newPassword == confirmation else {
-            error = "Новые пароли не совпадают."
-            return
-        }
-        guard newPassword.count >= 8 else {
-            error = "Пароль должен содержать не менее 8 символов."
-            return
-        }
-        isSaving = true
-        defer { isSaving = false }
         do {
-            let response: ChangePasswordResponse = try await api.perform(GraphQLOperations.changePassword, variables: [
-                "oldPassword": .string(oldPassword), "newPassword": .string(newPassword)
-            ])
-            guard response.changePassword else {
-                error = "Не удалось изменить пароль."
-                return
-            }
-            dismiss()
+            let page = try await api.highlights(profileUserId: me.id, limit: 20)
+            highlights = page.highlights
         } catch {
-            self.error = error.localizedDescription
+            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
         }
+        do {
+            let page = try await api.userStories(userId: me.id, limit: 20, scope: "ACTIVE")
+            stories = page.stories
+        } catch {
+            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
+        }
+        error = firstError
+    }
+
+    private func updatePost(_ post: Post) {
+        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        posts[index] = post
+    }
+
+    private func removePost(id: Int) {
+        posts.removeAll { $0.id == id }
+    }
+
+    private func updateClip(_ clip: Clip) {
+        guard let index = clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        clips[index] = clip
+    }
+
+    private func removeClip(id: Int) {
+        clips.removeAll { $0.id == id }
     }
 }
 
-private struct MeResponse: Decodable { let me: Me }
-private struct UpdateProfileResponse: Decodable { let updateProfile: UpdatedProfile }
-private struct UpdatedProfile: Decodable {
-    let id: Int
-    let email: String
-    let username: String
-    let avatar: String
-    let followersCount: Int
-    let followingCount: Int
-}
-private struct ChangePasswordResponse: Decodable { let changePassword: Bool }
+private enum ProfileModal: Identifiable {
+    case post(Post)
+    case clip(Clip)
+    case highlight(HighlightEditorContext)
 
-private extension Me {
-    init(user: UpdatedProfile) {
-        self.init(id: user.id, email: user.email, username: user.username, avatar: user.avatar, followersCount: user.followersCount, followingCount: user.followingCount)
-    }
-}
-
-private struct Stat: View {
-    let value: Int
-    let label: String
-    var body: some View {
-        VStack {
-            Text("\(value)").font(.title3.bold())
-            Text(label).font(.caption).foregroundStyle(TaillyTheme.muted)
+    var id: String {
+        switch self {
+        case .post(let post): return "post-\(post.id)"
+        case .clip(let clip): return "clip-\(clip.id)"
+        case .highlight(let context): return "highlight-\(context.id.uuidString)"
         }
     }
 }

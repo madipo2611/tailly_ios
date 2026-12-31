@@ -2,395 +2,479 @@ import SwiftUI
 
 struct FeedView: View {
     @Environment(\.graphQLClient) private var api
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var router: AppRouter
+
+    let me: Me
+
     @State private var posts: [Post] = []
     @State private var stories: [StoryFeedItem] = []
-    @State private var error: String?
-    @State private var isLoadingMore = false
+    @State private var recommendedUsers: [User] = []
+    @State private var loadingInitial = true
+    @State private var loadingFirstPage = false
+    @State private var loadingMore = false
     @State private var reachedEnd = false
-    @State private var selectedStory: StorySelection?
+    @State private var error: String?
+    @State private var selectedStory: StoryViewerSelection?
+    @State private var commentsPost: Post?
 
     var body: some View {
-        NavigationStack {
-            TaillyScreen {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        StoryRail(items: stories) { itemIndex in
-                            selectedStory = StorySelection(itemIndex: itemIndex)
-                        }
-                        ForEach(posts) { post in
-                            PostCard(
-                                post: post,
-                                onLike: { await toggleLike(post) },
-                                onCommentCreated: { incrementComments(for: post.id); await recordInteraction(postID: post.id, type: "comment") }
-                            )
-                            .onAppear {
-                                if post.id == posts.last?.id { Task { await loadMore() } }
+        Group {
+            if loadingInitial && posts.isEmpty {
+                TaillyScreen { TaillyLoader() }
+            } else {
+                TaillyScreen {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            homeHeader
+                            storyRail
+                            if !recommendedUsers.isEmpty {
+                                recommendations
                             }
+                            if let error {
+                                VStack(spacing: 8) {
+                                    TaillyErrorBanner(message: error)
+                                    if posts.isEmpty {
+                                        Button("Повторить") {
+                                            Task { await loadInitial() }
+                                        }
+                                        .buttonStyle(.taillySecondary)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                            }
+                            if posts.isEmpty && !loadingInitial && error == nil {
+                                TaillyEmptyState(
+                                    title: "Пока нет публикаций",
+                                    systemImage: "photo.on.rectangle",
+                                    description: "Посты людей, на которых вы подписаны, появятся здесь."
+                                )
+                                .padding(.horizontal, 14)
+                            }
+                            postList
                         }
-                        if isLoadingMore { ProgressView().frame(maxWidth: .infinity).padding() }
+                        .padding(.bottom, 24)
                     }
-                    .padding(.vertical, 8)
-                }
-                .overlay { if posts.isEmpty && error == nil { ProgressView() } }
-                .refreshable { await load(reset: true) }
-            }
-            .navigationTitle("tailly")
-            .toolbar {
-                if let error {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel(error)
-                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
         }
-        .task { await load(reset: true) }
-        .fullScreenCover(item: $selectedStory) { selection in
-            StoryViewer(items: stories, initialItemIndex: selection.itemIndex)
+        .task(id: router.contentRevision) {
+            await loadInitial()
+        }
+        .task {
+            await poll()
+        }
+        .fullScreenCover(item: $selectedStory, onDismiss: {
+            Task { await refreshStories() }
+        }) { selection in
+            StoryViewer(selection: selection, currentUserId: me.id)
+        }
+        .sheet(item: $commentsPost) { post in
+            PostCommentsView(
+                post: post,
+                currentUserId: me.id,
+                onPostUpdated: { updated in
+                    updatePost(updated)
+                },
+                onPostDeleted: {
+                    removePost(id: post.id)
+                    commentsPost = nil
+                }
+            )
+            .presentationDetents([.fraction(0.9)])
+            .presentationBackground(TaillyTheme.background)
         }
     }
 
-    private func load(reset: Bool) async {
+    private var homeHeader: some View {
+        HStack {
+            Menu {
+                Button("Профиль") {
+                    router.selectedTab = .profile
+                }
+                Button("Настройки") {
+                    router.openSettings()
+                }
+                Divider()
+                Button("Выйти", role: .destructive) {
+                    session.signOut()
+                }
+            } label: {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(TaillyTheme.accent)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Меню")
+
+            Spacer()
+            Text("Tailly")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(TaillyTheme.accent)
+            Spacer()
+            Button {
+                router.openNotifications()
+            } label: {
+                Image(systemName: "bell")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(TaillyTheme.accent)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Уведомления")
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 2)
+    }
+
+    private var storyRail: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) {
+                Button {
+                    router.startCreate(.story)
+                } label: {
+                    yourStoryBubble
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Добавить историю")
+
+                ForEach(Array(stories.enumerated()), id: \.element.id) { index, item in
+                    Button {
+                        selectedStory = StoryViewerSelection(
+                            groups: storyGroups,
+                            initialGroupIndex: index
+                        )
+                    } label: {
+                        VStack(spacing: 5) {
+                            StoryRingAvatar(
+                                url: item.author.avatar,
+                                username: item.author.username,
+                                size: 62,
+                                isUnseen: item.unseenCount > 0
+                            )
+                            Text(String(item.author.username.prefix(8)).uppercased())
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(TaillyTheme.accent)
+                                .lineLimit(1)
+                                .frame(width: 68)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Истории \(item.author.username)")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var yourStoryBubble: some View {
+        VStack(spacing: 5) {
+            ZStack {
+                Circle()
+                    .stroke(TaillyTheme.muted.opacity(0.32), lineWidth: 2)
+                Circle()
+                    .stroke(TaillyTheme.muted.opacity(0.18), lineWidth: 1)
+                    .padding(4)
+                TaillyAvatar(url: me.avatar, username: me.username, size: 52)
+                Circle()
+                    .fill(TaillyTheme.cyan)
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .black))
+                            .foregroundStyle(TaillyTheme.background)
+                    )
+                    .offset(x: 20, y: 20)
+            }
+            .frame(width: 62, height: 62)
+            Text("Ваша история")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(TaillyTheme.muted)
+                .lineLimit(1)
+                .frame(width: 72)
+        }
+    }
+
+    private var storyGroups: [StoryViewerGroup] {
+        stories.map { StoryViewerGroup(author: $0.author, stories: $0.stories) }
+    }
+
+    private var recommendations: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Рекомендации для вас")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(TaillyTheme.muted)
+                .padding(.horizontal, 14)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Array(recommendedUsers.enumerated()), id: \.element.id) { index, user in
+                        recommendationCard(user: user, index: index)
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private func recommendationCard(user: User, index: Int) -> some View {
+        let subtitles = ["Активен сегодня", "Новый в Tailly", "Вам может понравиться"]
+        return VStack(spacing: 10) {
+            Button {
+                router.openUser(user.id)
+            } label: {
+                VStack(spacing: 10) {
+                    TaillyAvatar(url: user.avatar, username: user.username, size: 64)
+                    Text(user.username.uppercased())
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(TaillyTheme.cyan)
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            Text(subtitles[index % subtitles.count])
+                .font(.caption2)
+                .foregroundStyle(TaillyTheme.muted)
+                .lineLimit(1)
+            FollowButton(userId: user.id, currentUserId: me.id)
+        }
+        .padding(14)
+        .frame(width: 156)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private var postList: some View {
+        ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
+            PostFeedCard(
+                post: post,
+                currentUserId: me.id,
+                onLike: {
+                    await toggleLike(post)
+                },
+                onOpenComments: {
+                    commentsPost = post
+                },
+                onOpenUser: {
+                    router.openUser(post.author.id)
+                },
+                onDelete: {
+                    Task { await deletePost(post) }
+                }
+            )
+            .padding(.horizontal, 14)
+            .onAppear {
+                if index >= posts.count - 4 {
+                    Task { await loadMore() }
+                }
+            }
+        }
+    }
+
+    private func loadInitial() async {
+        loadingInitial = true
+        defer { loadingInitial = false }
         do {
-            if reset {
-                async let postsRequest: PostsResponse = api.perform(GraphQLOperations.posts, variables: ["limit": .int(AppConfiguration.pageSize), "offset": .int(0)])
-                async let storiesRequest: StoriesResponse = api.perform(GraphQLOperations.stories)
-                let postResponse = try await postsRequest
-                posts = postResponse.postsPaginated
-                stories = try await storiesRequest.storyFeed.items
-                reachedEnd = postResponse.postsPaginated.count < AppConfiguration.pageSize
-            } else {
-                let response: PostsResponse = try await api.perform(GraphQLOperations.posts, variables: ["limit": .int(AppConfiguration.pageSize), "offset": .int(posts.count)])
-                posts += response.postsPaginated
-                reachedEnd = response.postsPaginated.count < AppConfiguration.pageSize
+            async let firstPageRequest = api.posts(limit: AppConfiguration.pageSize, offset: 0)
+            async let storiesRequest = api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false)
+            let firstPage = try await firstPageRequest
+            let storyFeed = try await storiesRequest
+            posts = firstPage
+            stories = storyFeed.items
+            reachedEnd = firstPage.count < AppConfiguration.pageSize
+            error = nil
+
+            if recommendedUsers.isEmpty {
+                recommendedUsers = (try? await api.users())?.filter { $0.id != me.id } ?? []
+            }
+        } catch {
+            self.error = TaillyValidation.friendlyMessage(for: error)
+        }
+    }
+
+    private func refreshFirstPage() async {
+        guard !loadingFirstPage else { return }
+        loadingFirstPage = true
+        defer { loadingFirstPage = false }
+        do {
+            async let firstPageRequest = api.posts(limit: AppConfiguration.pageSize, offset: 0)
+            async let storiesRequest = api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false)
+            let firstPage = try await firstPageRequest
+            let storyFeed = try await storiesRequest
+            let firstPageIDs = Set(firstPage.map(\.id))
+            let older = posts.filter { !firstPageIDs.contains($0.id) }
+            posts = firstPage + older
+            stories = storyFeed.items
+            if firstPage.count < AppConfiguration.pageSize {
+                reachedEnd = true
             }
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if posts.isEmpty {
+                self.error = TaillyValidation.friendlyMessage(for: error)
+            }
+        }
+    }
+
+    private func refreshStories() async {
+        if let storyFeed = try? await api.storyFeed(limit: AppConfiguration.pageSize, unseenOnly: false) {
+            stories = storyFeed.items
+        }
     }
 
     private func loadMore() async {
-        guard !isLoadingMore, !reachedEnd, !posts.isEmpty else { return }
-        isLoadingMore = true; defer { isLoadingMore = false }
+        guard !loadingMore, !reachedEnd, !posts.isEmpty else { return }
+        loadingMore = true
+        defer { loadingMore = false }
         do {
-            let response: PostsResponse = try await api.perform(GraphQLOperations.posts, variables: ["limit": .int(AppConfiguration.pageSize), "offset": .int(posts.count)])
-            let unseen = response.postsPaginated.filter { incoming in !posts.contains(where: { $0.id == incoming.id }) }
-            posts += unseen
-            reachedEnd = response.postsPaginated.count < AppConfiguration.pageSize
-        } catch { self.error = error.localizedDescription }
+            let nextPage = try await api.posts(
+                limit: AppConfiguration.pageSize,
+                offset: posts.count
+            )
+            let existingIDs = Set(posts.map(\.id))
+            posts.append(contentsOf: nextPage.filter { !existingIDs.contains($0.id) })
+            reachedEnd = nextPage.count < AppConfiguration.pageSize
+            error = nil
+        } catch {
+            self.error = TaillyValidation.friendlyMessage(for: error)
+        }
+    }
+
+    private func poll() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled else { return }
+            await refreshFirstPage()
+        }
     }
 
     private func toggleLike(_ post: Post) async {
         guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let previous = posts[index]
-        posts[index] = changing(previous, likes: max(0, previous.likesCount + (previous.isLiked ? -1 : 1)), liked: !previous.isLiked)
         do {
-            let operation = previous.isLiked ? GraphQLOperations.unlikePost : GraphQLOperations.likePost
-            let response: LikeResponse = try await api.perform(operation, variables: ["postId": .int(post.id)])
-            if let current = posts.firstIndex(where: { $0.id == response.id }) { posts[current] = changing(posts[current], likes: response.likesCount, liked: response.isLiked) }
-            if response.isLiked { await recordInteraction(postID: post.id, type: "like") }
+            let state = previous.isLiked
+                ? try await api.unlikePost(postId: previous.id)
+                : try await api.likePost(postId: previous.id)
+            if let currentIndex = posts.firstIndex(where: { $0.id == post.id }) {
+                posts[currentIndex] = posts[currentIndex].withLike(state)
+            }
+            error = nil
         } catch {
-            if let current = posts.firstIndex(where: { $0.id == previous.id }) { posts[current] = previous }
-            self.error = error.localizedDescription
+            if let currentIndex = posts.firstIndex(where: { $0.id == post.id }) {
+                posts[currentIndex] = previous
+            }
+            self.error = TaillyValidation.friendlyMessage(for: error)
         }
     }
 
-    private func incrementComments(for postID: Int) {
-        guard let index = posts.firstIndex(where: { $0.id == postID }) else { return }
-        let post = posts[index]
-        posts[index] = Post(id: post.id, title: post.title, content: post.content, commentsCount: post.commentsCount + 1, likesCount: post.likesCount, isLiked: post.isLiked, createdAt: post.createdAt, author: post.author)
+    private func deletePost(_ post: Post) async {
+        do {
+            if try await api.deletePost(id: post.id) {
+                removePost(id: post.id)
+                error = nil
+            }
+        } catch {
+            self.error = TaillyValidation.friendlyMessage(for: error)
+        }
     }
 
-    private func recordInteraction(postID: Int, type: String) async {
-        let _: ExploreInteractionResponse? = try? await api.perform(GraphQLOperations.recordExploreInteraction, variables: ["contentId": .int(postID), "contentType": .string("post"), "interactionType": .string(type)])
+    private func updatePost(_ post: Post) {
+        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        posts[index] = post
     }
 
-    private func changing(_ post: Post, likes: Int, liked: Bool) -> Post {
-        Post(id: post.id, title: post.title, content: post.content, commentsCount: post.commentsCount, likesCount: likes, isLiked: liked, createdAt: post.createdAt, author: post.author)
+    private func removePost(id: Int) {
+        posts.removeAll { $0.id == id }
+        if commentsPost?.id == id { commentsPost = nil }
     }
 }
 
-private struct PostsResponse: Decodable { let postsPaginated: [Post] }
-private struct StoriesResponse: Decodable { let storyFeed: StoryFeed }
-private struct LikeResponse: Decodable { let id: Int; let likesCount: Int; let isLiked: Bool }
-private struct ExploreInteractionResponse: Decodable { let recordExploreInteraction: Bool }
+private struct PostFeedCard: View {
+    let post: Post
+    let currentUserId: Int
+    let onLike: () async -> Void
+    let onOpenComments: () -> Void
+    let onOpenUser: () -> Void
+    let onDelete: () -> Void
 
-private struct StorySelection: Identifiable {
-    let itemIndex: Int
-    var id: Int { itemIndex }
-}
-
-private struct StoryRail: View {
-    let items: [StoryFeedItem]
-    let onSelect: (Int) -> Void
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    Button { onSelect(index) } label: {
-                        VStack {
-                        Circle().stroke(item.unseenCount > 0 ? TaillyTheme.accent : TaillyTheme.muted, lineWidth: 3).frame(width: 64, height: 64).overlay { Text(String(item.author.username.prefix(1)).uppercased()).font(.title2) }
-                        Text(item.author.username).font(.caption).lineLimit(1)
+        NebulaPanel {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    TaillyAvatar(url: post.author.avatar, username: post.author.username, size: 42)
+                    Button(action: onOpenUser) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(post.author.username)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Text(TaillyDateFormat.relative(post.createdAt))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(TaillyTheme.muted)
                         }
                     }
                     .buttonStyle(.plain)
-                }
-            }.padding(.horizontal)
-        }
-    }
-}
-
-private struct StoryViewer: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.graphQLClient) private var api
-    let items: [StoryFeedItem]
-    let initialItemIndex: Int
-    @State private var itemIndex: Int
-    @State private var storyIndex = 0
-    @State private var error: String?
-    @State private var progress = 0.0
-    @State private var reactionByStoryID: [Int: String] = [:]
-    @State private var replyText = ""
-    @State private var replySent = false
-
-    init(items: [StoryFeedItem], initialItemIndex: Int) {
-        self.items = items
-        self.initialItemIndex = initialItemIndex
-        _itemIndex = State(initialValue: initialItemIndex)
-    }
-
-    private var currentItem: StoryFeedItem? { items.indices.contains(itemIndex) ? items[itemIndex] : nil }
-    private var currentStory: Story? {
-        guard let currentItem, currentItem.stories.indices.contains(storyIndex) else { return nil }
-        return currentItem.stories[storyIndex]
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let story = currentStory, let item = currentItem {
-                VStack(spacing: 12) {
-                    HStack(spacing: 4) {
-                        ForEach(item.stories.indices, id: \.self) { index in
-                            GeometryReader { proxy in
-                                Capsule().fill(Color.white.opacity(0.35))
-                                Capsule().fill(Color.white).frame(width: progressWidth(for: index, total: proxy.size.width))
-                            }
-                            .frame(height: 3)
-                        }
-                    }
-                    .padding(.horizontal)
-                    HStack {
-                        Text(item.author.username).fontWeight(.semibold)
-                        Spacer()
-                        Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
-                    }
-                    .padding(.horizontal)
                     Spacer()
-                    AsyncImage(url: URL(string: story.sourceUrl.isEmpty ? (story.previewUrl ?? "") : story.sourceUrl)) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        ProgressView().tint(.white)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if !story.caption.isEmpty { Text(story.caption).multilineTextAlignment(.center).padding(.horizontal) }
-                    HStack(spacing: 16) {
-                        ForEach(StoryReaction.allCases, id: \.rawValue) { reaction in
-                            Button(reaction.emoji) { Task { await toggleReaction(reaction, storyID: story.id) } }
-                                .font(.title2)
-                                .padding(8)
-                                .background(reactionByStoryID[story.id] == reaction.rawValue ? Color.white.opacity(0.28) : .clear, in: Circle())
-                                .accessibilityLabel("Реакция \(reaction.name)")
+                    if post.author.id == currentUserId {
+                        Menu {
+                            Button("Удалить", role: .destructive, action: onDelete)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .foregroundStyle(TaillyTheme.muted)
+                                .frame(width: 40, height: 40)
                         }
+                        .accessibilityLabel("Действия с постом")
                     }
-                    HStack {
-                        TextField("Ответить…", text: $replyText)
-                            .textFieldStyle(.roundedBorder)
-                        Button { Task { await sendReply(to: story.id) } } label: { Image(systemName: "paperplane.fill") }
-                            .disabled(replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .accessibilityLabel("Отправить ответ")
-                    }
-                    .padding(.horizontal)
-                    if replySent { Text("Ответ отправлен").font(.caption).foregroundStyle(.green) }
-                    if let error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal) }
-                    Spacer(minLength: 8)
                 }
-                .foregroundStyle(.white)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 20).onEnded { value in
-                    if value.translation.width < -40 { nextStory() }
-                    if value.translation.width > 40 { previousStory() }
-                })
-                .task(id: story.id) { await showStory(story.id) }
-            } else {
-                ProgressView().tint(.white)
-            }
-        }
-    }
 
-    private func nextStory() {
-        guard let item = currentItem else { return }
-        if storyIndex + 1 < item.stories.count { storyIndex += 1 }
-        else if itemIndex + 1 < items.count { itemIndex += 1; storyIndex = 0 }
-        else { dismiss() }
-    }
+                TaillyRemoteImage(url: post.content)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-    private func previousStory() {
-        if storyIndex > 0 { storyIndex -= 1 }
-        else if itemIndex > 0 { itemIndex -= 1; storyIndex = max(0, (items[itemIndex].stories.count - 1)) }
-    }
-
-    private func progressWidth(for index: Int, total: CGFloat) -> CGFloat {
-        if index < storyIndex { return total }
-        if index == storyIndex { return total * progress }
-        return 0
-    }
-
-    private func showStory(_ storyID: Int) async {
-        progress = 0
-        replyText = ""
-        replySent = false
-        await markSeen(storyID)
-        withAnimation(.linear(duration: 5)) { progress = 1 }
-        try? await Task.sleep(for: .seconds(5))
-        guard !Task.isCancelled else { return }
-        nextStory()
-    }
-
-    private func markSeen(_ storyID: Int) async {
-        let event: JSONValue = .object([
-            "storyId": .int(storyID),
-            "viewedAt": .string(ISO8601DateFormatter().string(from: Date())),
-            "viewDurationMs": .int(0)
-        ])
-        do {
-            let _: MarkStoriesSeenResponse = try await api.perform(GraphQLOperations.markStoriesSeen, variables: ["events": .array([event])])
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func toggleReaction(_ reaction: StoryReaction, storyID: Int) async {
-        let previous = reactionByStoryID[storyID]
-        reactionByStoryID[storyID] = previous == reaction.rawValue ? nil : reaction.rawValue
-        do {
-            if previous == reaction.rawValue {
-                let _: RemoveStoryReactionResponse = try await api.perform(GraphQLOperations.removeStoryReaction, variables: ["storyId": .int(storyID)])
-            } else {
-                let _: StoryReactionResponse = try await api.perform(GraphQLOperations.reactToStory, variables: ["storyId": .int(storyID), "reactionType": .string(reaction.rawValue)])
-            }
-        } catch {
-            reactionByStoryID[storyID] = previous
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func sendReply(to storyID: Int) async {
-        let text = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        do {
-            let _: StoryReplyResponse = try await api.perform(GraphQLOperations.sendStoryReply, variables: [
-                "storyId": .int(storyID), "replyType": .string("TEXT"), "text": .string(text)
-            ])
-            replyText = ""
-            replySent = true
-            error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-}
-
-private struct MarkStoriesSeenResponse: Decodable { let markStoriesSeen: Int }
-private struct StoryReactionResponse: Decodable { let reactToStory: StoryReactionResult }
-private struct RemoveStoryReactionResponse: Decodable { let removeStoryReaction: Bool }
-private struct StoryReactionResult: Decodable { let id: Int }
-private struct StoryReplyResponse: Decodable { let sendStoryReply: StoryReplyResult }
-private struct StoryReplyResult: Decodable { let id: Int }
-
-private enum StoryReaction: String, CaseIterable {
-    case like = "LIKE", love = "LOVE", fire = "FIRE", laugh = "LAUGH", wow = "WOW", sad = "SAD"
-    var emoji: String {
-        switch self {
-        case .like: return "👍"
-        case .love: return "❤️"
-        case .fire: return "🔥"
-        case .laugh: return "😂"
-        case .wow: return "😮"
-        case .sad: return "😢"
-        }
-    }
-    var name: String {
-        switch self {
-        case .like: return "нравится"
-        case .love: return "любовь"
-        case .fire: return "огонь"
-        case .laugh: return "смех"
-        case .wow: return "удивление"
-        case .sad: return "грусть"
-        }
-    }
-}
-
-private struct PostCard: View {
-    let post: Post
-    let onLike: () async -> Void
-    let onCommentCreated: () async -> Void
-    @State private var commentsVisible = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack { Circle().fill(TaillyTheme.card).frame(width: 36, height: 36).overlay(Text(String(post.author.username.prefix(1)).uppercased())); Text(post.author.username).fontWeight(.semibold); Spacer() }
-            AsyncImage(url: URL(string: post.content)) { image in image.resizable().scaledToFill() } placeholder: { Rectangle().fill(TaillyTheme.card).aspectRatio(1, contentMode: .fit).overlay(ProgressView()) }.clipShape(RoundedRectangle(cornerRadius: 16))
-            HStack(spacing: 16) {
-                Button { Task { await onLike() } } label: { Label("\(post.likesCount)", systemImage: post.isLiked ? "heart.fill" : "heart") }.tint(post.isLiked ? .pink : .primary)
-                Button { commentsVisible = true } label: { Label("\(post.commentsCount)", systemImage: "bubble.right") }
-            }
-            if !post.title.isEmpty { Text(post.title) }
-        }
-        .padding().background(TaillyTheme.surface, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal)
-        .sheet(isPresented: $commentsVisible) { CommentsSheet(post: post, onCommentCreated: onCommentCreated) }
-    }
-}
-
-private struct CommentsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.graphQLClient) private var api
-    let post: Post
-    let onCommentCreated: () async -> Void
-    @State private var comments: [Comment] = []
-    @State private var text = ""
-    @State private var replyingTo: Comment?
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                List(comments) { comment in
-                    HStack(alignment: .top) {
-                        Circle().fill(TaillyTheme.card).frame(width: 32, height: 32).overlay(Text(String(comment.author.username.prefix(1)).uppercased()))
-                        VStack(alignment: .leading) {
-                            Text(comment.author.username).fontWeight(.semibold)
-                            Text(comment.content)
-                            Button("Ответить") { replyingTo = comment }.font(.caption).foregroundStyle(TaillyTheme.accent)
-                        }
+                HStack(spacing: 2) {
+                    Text("\(post.likesCount)")
+                        .font(.caption.weight(.semibold))
+                    Button {
+                        Task { await onLike() }
+                    } label: {
+                        Image(systemName: post.isLiked ? "heart.fill" : "heart")
+                            .foregroundStyle(post.isLiked ? TaillyTheme.accent : .white)
+                            .frame(width: 42, height: 42)
                     }
-                    .padding(.leading, comment.parentCommentId == nil ? 0 : 28)
-                }
-                .overlay { if comments.isEmpty && error == nil { ProgressView() } }
-                if let replyingTo { HStack { Text("Ответ для @\(replyingTo.author.username)").font(.caption); Spacer(); Button { self.replyingTo = nil } label: { Image(systemName: "xmark.circle.fill") } }.padding(.horizontal) }
-                if let error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal) }
-                HStack { TextField(replyingTo == nil ? "Комментарий" : "Ответ", text: $text, axis: .vertical).textFieldStyle(.roundedBorder); Button("Отправить") { Task { await send() } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }.padding()
-            }
-            .navigationTitle("Комментарии")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { dismiss() } } }
-        }
-        .task { await load() }
-    }
+                    .accessibilityLabel(post.isLiked ? "Убрать лайк" : "Нравится")
 
-    private func load() async { do { let response: CommentsResponse = try await api.perform(GraphQLOperations.postComments, variables: ["postId": .int(post.id)]); comments = response.comments; error = nil } catch { self.error = error.localizedDescription } }
-    private func send() async {
-        let content = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !content.isEmpty else { return }
-        do {
-            let parentID: JSONValue = replyingTo.map { .int($0.id) } ?? .null
-            let response: CreateCommentResponse = try await api.perform(GraphQLOperations.createComment, variables: ["postId": .int(post.id), "content": .string(content), "parentCommentId": parentID])
-            comments.append(response.createComment); text = ""; replyingTo = nil; error = nil; await onCommentCreated()
-        } catch { self.error = error.localizedDescription }
+                    Button(action: onOpenComments) {
+                        Image(systemName: "bubble.right")
+                            .foregroundStyle(.white)
+                            .frame(width: 42, height: 42)
+                    }
+                    .accessibilityLabel("Комментарии")
+                    Spacer()
+                }
+
+                if !post.title.isEmpty, post.title.lowercased() != "новый пост" {
+                    Text("\(post.author.username)  \(post.title)")
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                }
+
+                if post.commentsCount > 0 {
+                    Button(action: onOpenComments) {
+                        Text("Посмотреть все комментарии (\(post.commentsCount))")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(TaillyTheme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Text(TaillyDateFormat.relative(post.createdAt))
+                    .font(.system(size: 11))
+                    .foregroundStyle(TaillyTheme.muted.opacity(0.75))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: TaillyTheme.cornerRadius, style: .continuous))
     }
 }
-private struct CommentsResponse: Decodable { let comments: [Comment] }
-private struct CreateCommentResponse: Decodable { let createComment: Comment }

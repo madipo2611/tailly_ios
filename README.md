@@ -1,13 +1,71 @@
 # Tailly iOS
 
-SwiftUI-каркас нативного клиента Tailly. Проект намеренно не содержит сторонних SDK: он собирается из XcodeGen и Swift Package Manager не требуется.
+Нативный SwiftUI-клиент Tailly для iPhone (iOS 17+). Проект собирается через XcodeGen и не тянет сторонних SDK: сеть, медиа, камера, видео и хранение токенов используют системные фреймворки Apple.
 
-## Локальный запуск (macOS)
+Актуальное состояние работ, контракт API, ограничения и следующие шаги: [docs/STATUS.md](docs/STATUS.md).
 
-1. Установить [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
-2. В этой папке выполнить `xcodegen generate`.
-3. Открыть `Tailly.xcodeproj` в Xcode и запустить схему `Tailly`.
+## Что уже есть
 
-Приложение по умолчанию подключается к production API `tailly.ru`. Для локального сервера смените URL в `Tailly/App/AppConfiguration.swift`; не коммитьте токены и ключи.
+- Авторизация, регистрация, восстановление сессии, Keychain и refresh JWT.
+- Лента: меню профиля/настроек/выхода, колокольчик уведомлений, «Ваша история», кольца историй, рекомендации пользователей, посты, лайки, комментарии и обновление ленты.
+- Истории: полноэкранный просмотр фото/видео, пауза удержанием, реакции, ответы, просмотры и удаление своих историй.
+- «Интересное»: сетка рекомендаций, `view`/`interested`/`not_interested`, полноэкранный просмотр поста или клипа.
+- Клипы: вертикальный pager, AVPlayer, лайки, комментарии, удаление своих клипов, модерация и обновление ленты.
+- Сообщения: список диалогов с поиском, чат с историей, отправка, статусы доставки/прочтения и WebSocket-подписка.
+- Уведомления: фильтры «Все / Подписки / Лайки», объединение, отметка прочитанными и обновление.
+- Профиль: публикации, клипы, коллекции, статистика, подписчики/подписки, настройки, загрузка аватара и смена пароля.
+- Профиль другого пользователя: подписка/отписка, «Написать», сетки, коллекции и истории.
+- Создание контента: история/пост/клип, камера iOS или галерея, превью, подпись и presigned-загрузка в S3.
+- Коллекции: создание и добавление архивных историй, обложка из первой выбранной истории.
 
-Полное состояние работ, контракт API, известные ограничения и последовательность продолжения: [docs/STATUS.md](docs/STATUS.md). Вкладка «Интересное» использует backend-рекомендации `exploreFeed`, поэтому не зависит от того, реализован ли этот сценарий на Android.
+## Сборка на Mac
+
+Требуются macOS, Xcode с iOS 17 SDK и [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```bash
+brew install xcodegen
+xcodegen generate
+open Tailly.xcodeproj
+```
+
+Для запуска на симуляторе выберите схему `Tailly`. Для установки на iPhone задайте `DEVELOPMENT_TEAM` в `project.yml` или подпишите проект в Xcode. Версия приложения: `1.8.0 (11)`.
+
+Запуск тестов из консоли:
+
+```bash
+xcodebuild test \
+  -project Tailly.xcodeproj \
+  -scheme Tailly \
+  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  CODE_SIGNING_ALLOWED=NO
+```
+
+## CI
+
+Workflow [.github/workflows/ios.yml](.github/workflows/ios.yml) поднимает `macos-15`, генерирует проект и запускает XCTest. Он рассчитан на репозиторий, в корне которого лежит этот iOS-проект.
+
+Важно: это GitHub Actions с macOS-раннером. В Gitea без собственного macOS-раннера этот workflow не даст полноценную сборку iOS. Бесплатный облачный macOS-раннер доступен в GitHub Actions; для приватных репозиториев действуют лимиты минут.
+
+## iPhone без Mac
+
+Локально на Linux собрать iOS-приложение нельзя: нужен Xcode. Практические варианты:
+
+1. **GitHub Actions + TestFlight.** Запушить проект в GitHub, добавить Apple Developer account, Team ID и подпись/App Store Connect API key в Secrets, затем собирать подписанный архив в macOS-джобе. Это основной путь для установки на iPhone.
+2. **Облачный Mac.** Запустить Xcode на арендованном Mac или macOS-раннере и установить приложение по USB/через TestFlight.
+3. **AltStore/SideStore.** Потребуется неподписанный IPA, полученный на macOS-раннере, и компьютер с AltServer для первичной установки. Это обходной путь для бесплатного Apple ID; он не заменяет TestFlight и требует отдельной настройки.
+
+Только iPhone без Mac и без облачной macOS-сборки недостаточно для сборки подписанного IPA.
+
+## API и безопасность
+
+- Публичный endpoint: `https://tailly.ru/query`, WebSocket: `wss://tailly.ru/ws`.
+- Access/refresh JWT хранятся только в Keychain с `AfterFirstUnlockThisDeviceOnly`; при выходе очищаются.
+- WebSocket авторизуется `Authorization: Bearer` в handshake, не query-параметром.
+- Медиа загружается по presigned URL только на `s3.regru.cloud` по HTTPS, без redirects и с повторной проверкой хоста ответа. Фото нормализуются в JPEG; HEIC/HEIF и WebM не отправляются.
+- Включены ATS без исключений, privacy manifest, отключены file sharing/backup-export, лимиты 20 МБ для изображений и 100 МБ для видео.
+
+## Документация
+
+- [docs/STATUS.md](docs/STATUS.md) — детальный статус, проверки, ограничения и план.
+- `Tailly/Core/Networking/GraphQLOperations.swift` — все GraphQL-операции, сверенные со схемой backend.
+- `TaillyTests/` — XCTest для транспорта, валидации, моделей и Keychain.
