@@ -172,4 +172,48 @@ final class TaillyFeatureTests: XCTestCase {
         XCTAssertEqual(Blobmoji.appending(":gr:", to: "Привет"), "Привет :gr:")
         XCTAssertEqual(Blobmoji.appending(":gr:", to: "Привет   "), "Привет :gr:")
     }
+
+    func testCameraCapturePolicy() {
+        XCTAssertEqual(TaillyCapturePolicy.holdThresholdNanoseconds, 220_000_000)
+
+        XCTAssertTrue(TaillyCapturePolicy.startsVideoOnPress(mode: .clip))
+        XCTAssertFalse(TaillyCapturePolicy.startsVideoOnPress(mode: .post))
+        XCTAssertFalse(TaillyCapturePolicy.startsVideoOnPress(mode: .story))
+
+        XCTAssertTrue(TaillyCapturePolicy.startsVideoAfterHold(mode: .story))
+        XCTAssertFalse(TaillyCapturePolicy.startsVideoAfterHold(mode: .post))
+        XCTAssertFalse(TaillyCapturePolicy.startsVideoAfterHold(mode: .clip))
+
+        XCTAssertTrue(
+            TaillyCapturePolicy.takesPhotoAfterRelease(mode: .post, videoIntent: false)
+        )
+        XCTAssertTrue(
+            TaillyCapturePolicy.takesPhotoAfterRelease(mode: .story, videoIntent: false)
+        )
+        XCTAssertFalse(
+            TaillyCapturePolicy.takesPhotoAfterRelease(mode: .clip, videoIntent: false)
+        )
+        XCTAssertFalse(
+            TaillyCapturePolicy.takesPhotoAfterRelease(mode: .post, videoIntent: true)
+        )
+
+        XCTAssertEqual(
+            TaillyCapturePolicy.progress(duration: 15, maximumSeconds: 30),
+            0.5
+        )
+        XCTAssertEqual(
+            TaillyCapturePolicy.progress(duration: 45, maximumSeconds: 30),
+            1
+        )
+        XCTAssertEqual(
+            TaillyCapturePolicy.progress(duration: -1, maximumSeconds: 30),
+            0
+        )
+        XCTAssertEqual(
+            TaillyCapturePolicy.progress(duration: 15, maximumSeconds: 0),
+            0
+        )
+        XCTAssertEqual(TaillyCapturePolicy.formattedDuration(65), "01:05")
+        XCTAssertEqual(TaillyCapturePolicy.formattedDuration(-1), "00:00")
+    }
 }

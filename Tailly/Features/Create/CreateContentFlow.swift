@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -60,15 +61,15 @@ struct CreateContentFlow: View {
         }
         .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker(
-                mode: mode,
+            CameraCaptureView(
+                mode: $mode,
                 onImage: { image in
-                    handleImage(image)
                     showCamera = false
+                    handleCameraImage(image)
                 },
                 onVideo: { url in
-                    handleVideo(url)
                     showCamera = false
+                    handleCameraVideo(url)
                 },
                 onCancel: {
                     showCamera = false
@@ -333,7 +334,7 @@ struct CreateContentFlow: View {
     }
 
     private func openCamera() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        guard AVCaptureDevice.default(for: .video) != nil else {
             error = "Камера недоступна на этом устройстве. Выберите файл из галереи."
             return
         }
@@ -362,16 +363,58 @@ struct CreateContentFlow: View {
         videoURL = nil
     }
 
-    private func handleImage(_ image: UIImage) {
-        do {
-            let data = try TaillyMedia.jpegData(from: image)
+    private func handleCameraImage(_ image: UIImage) {
+        loadingMedia = true
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                try? TaillyMedia.jpegData(from: image)
+            }.value
+            loadingMedia = false
+            guard let data else {
+                error = "Не удалось подготовить фото."
+                return
+            }
             imageData = data
-            imagePreview = image
+            imagePreview = UIImage(data: data) ?? image
             imageMimeType = "image/jpeg"
             clearVideo()
             error = nil
-        } catch {
-            self.error = TaillyValidation.friendlyMessage(for: error)
+        }
+    }
+
+    private func handleCameraVideo(_ url: URL) {
+        loadingMedia = true
+        Task { @MainActor in
+            let prepared: (url: URL, mimeType: String)? = await Task.detached(priority: .userInitiated) {
+                do {
+                    let extensionName = url.pathExtension.isEmpty ? "mov" : url.pathExtension
+                    let destination = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("create-\(UUID().uuidString).\(extensionName)")
+                    try? FileManager.default.removeItem(at: destination)
+                    try FileManager.default.copyItem(at: url, to: destination)
+                    TaillyMedia.protectTemporaryFile(at: destination)
+                    TaillyMedia.removeTemporaryFile(at: url)
+                    guard let mimeType = TaillyMedia.videoMimeType(for: destination) else {
+                        TaillyMedia.removeTemporaryFile(at: destination)
+                        return nil
+                    }
+                    return (url: destination, mimeType: mimeType)
+                } catch {
+                    TaillyMedia.removeTemporaryFile(at: url)
+                    return nil
+                }
+            }.value
+            loadingMedia = false
+            guard let prepared else {
+                error = "Не удалось подготовить видео. Выберите другой файл."
+                return
+            }
+            clearVideo()
+            videoURL = prepared.url
+            videoMimeType = prepared.mimeType
+            imageData = nil
+            imagePreview = nil
+            error = nil
         }
     }
 
