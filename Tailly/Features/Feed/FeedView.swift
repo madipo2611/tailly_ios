@@ -2,8 +2,8 @@ import SwiftUI
 
 struct FeedView: View {
     @Environment(\.graphQLClient) private var api
-    @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var pushSync: PushTokenCoordinator
 
     let me: Me
 
@@ -114,7 +114,7 @@ struct FeedView: View {
                 }
                 Divider()
                 Button("Выйти", role: .destructive) {
-                    session.signOut()
+                    Task { await pushSync.logOut() }
                 }
             } label: {
                 Image(systemName: "line.3.horizontal")

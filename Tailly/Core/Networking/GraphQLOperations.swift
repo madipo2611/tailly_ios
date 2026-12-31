@@ -1041,4 +1041,18 @@ enum GraphQLOperations {
       }
     }
     """
+
+    // MARK: - Push notifications
+
+    static let registerPushToken = """
+    mutation RegisterPushToken($token: String!, $environment: PushEnvironment!) {
+      registerPushToken(token: $token, environment: $environment)
+    }
+    """
+
+    static let unregisterPushToken = """
+    mutation UnregisterPushToken($token: String!, $environment: PushEnvironment!) {
+      unregisterPushToken(token: $token, environment: $environment)
+    }
+    """
 }

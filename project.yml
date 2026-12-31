@@ -12,6 +12,11 @@ settings:
     DEVELOPMENT_TEAM: '' # Set as GitHub secret/xcconfig before signing archives.
     MARKETING_VERSION: '1.8.0'
     CURRENT_PROJECT_VERSION: '12'
+  configs:
+    Debug:
+      APNS_ENVIRONMENT: development
+    Release:
+      APNS_ENVIRONMENT: production
 targets:
   Tailly:
     type: application

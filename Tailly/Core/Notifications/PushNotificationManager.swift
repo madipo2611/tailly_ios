@@ -3,15 +3,17 @@ import Foundation
 import UIKit
 import UserNotifications
 
-/// Client-side APNs scaffold. It requests notification permission, registers
-/// for remote notifications, stores the APNs token and routes notification
-/// taps. Uploading the token to a server and sending pushes are intentionally
-/// not implemented yet; the backend contract is described in docs/APNS.md.
+/// Requests notification permission, registers for remote notifications,
+/// stores the APNs token and routes notification taps. Uploading the token to
+/// the backend is handled by `PushTokenCoordinator`.
 final class PushNotificationManager: NSObject, ObservableObject {
     static let shared = PushNotificationManager()
 
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
     @Published private(set) var deviceToken: String?
+    /// APNs token received in this process. A token restored from Keychain is
+    /// not considered fresh until APNs confirms it again.
+    @Published private(set) var freshDeviceToken: String?
     @Published private(set) var isRegistering = false
     @Published private(set) var lastRegistrationError: String?
     @Published private(set) var pendingRoute: AppRoute?
@@ -23,10 +25,21 @@ final class PushNotificationManager: NSObject, ObservableObject {
         super.init()
     }
 
-    func refreshAuthorizationStatus() {
+    var freshTokenPublisher: AnyPublisher<String?, Never> {
+        $freshDeviceToken.eraseToAnyPublisher()
+    }
+
+    func refreshAuthorizationStatus(registerIfAuthorized: Bool = false) {
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
-            self?.publish {
-                self?.authorizationStatus = settings.authorizationStatus
+            guard let self else { return }
+            let status = settings.authorizationStatus
+            self.publish {
+                self.authorizationStatus = status
+                if registerIfAuthorized,
+                   Self.canRegisterForRemoteNotifications(status),
+                   !self.isRegistering {
+                    self.registerForRemoteNotifications()
+                }
             }
         }
     }
@@ -40,14 +53,13 @@ final class PushNotificationManager: NSObject, ObservableObject {
                 if granted {
                     self.authorizationStatus = .authorized
                     self.lastRegistrationError = nil
-                } else if let error {
-                    self.lastRegistrationError = error.localizedDescription
+                    self.registerForRemoteNotifications()
+                } else {
+                    if let error {
+                        self.lastRegistrationError = error.localizedDescription
+                    }
+                    self.refreshAuthorizationStatus()
                 }
-            }
-            if granted {
-                self.registerForRemoteNotifications()
-            } else {
-                self.refreshAuthorizationStatus()
             }
         }
     }
@@ -55,9 +67,7 @@ final class PushNotificationManager: NSObject, ObservableObject {
     func registerForRemoteNotifications() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            guard self.authorizationStatus == .authorized
-                || self.authorizationStatus == .provisional
-                || self.authorizationStatus == .ephemeral else {
+            guard Self.canRegisterForRemoteNotifications(self.authorizationStatus) else {
                 self.lastRegistrationError = "Сначала разрешите уведомления."
                 return
             }
@@ -78,6 +88,7 @@ final class PushNotificationManager: NSObject, ObservableObject {
         let saved = Keychain.save(token, for: tokenKey)
         publish {
             self.deviceToken = token
+            self.freshDeviceToken = token
             self.isRegistering = false
             self.lastRegistrationError = saved
                 ? nil
@@ -109,6 +120,10 @@ final class PushNotificationManager: NSObject, ObservableObject {
 
     func clearPendingRoute() {
         pendingRoute = nil
+    }
+
+    private static func canRegisterForRemoteNotifications(_ status: UNAuthorizationStatus) -> Bool {
+        status == .authorized || status == .provisional || status == .ephemeral
     }
 
     private func publish(_ update: @escaping () -> Void) {

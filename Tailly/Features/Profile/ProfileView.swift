@@ -4,7 +4,7 @@ struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.graphQLClient) private var api
     @EnvironmentObject private var router: AppRouter
-    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var pushSync: PushTokenCoordinator
 
     @Binding var me: Me
     let isPushed: Bool
@@ -39,7 +39,9 @@ struct ProfileView: View {
                         onOpenFollowers: { router.push(.followers(me.id)) },
                         onOpenFollowing: { router.push(.following(me.id)) },
                         onSettings: { router.openSettings() },
-                        onLogout: { session.signOut() }
+                        onLogout: {
+                            Task { await pushSync.logOut() }
+                        }
                     )
                     ProfileMediaTabs(selected: $selectedTab)
                     if let error {

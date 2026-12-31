@@ -247,5 +247,50 @@ final class TaillyFeatureTests: XCTestCase {
         XCTAssertNil(PushNotificationRouter.route(from: ["type": "message"]))
         XCTAssertNil(PushNotificationRouter.route(from: ["type": "unknown"]))
         XCTAssertNil(PushNotificationRouter.route(from: ["chatId": 42]))
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: [
+                "type": "MESSAGE",
+                "chatId": "42"
+            ]),
+            .chat(ChatRoute(chatId: 42, participant: nil))
+        )
+        XCTAssertNil(
+            PushNotificationRouter.route(from: [
+                "type": "message",
+                "chatId": "not-a-number"
+            ])
+        )
+    }
+
+    func testPushEnvironmentResolutionIsExplicitAndTestable() {
+        XCTAssertEqual(
+            PushEnvironment.resolve(configuredValue: "development", isDebugBuild: false),
+            .sandbox
+        )
+        XCTAssertEqual(
+            PushEnvironment.resolve(configuredValue: "production", isDebugBuild: true),
+            .production
+        )
+        XCTAssertEqual(
+            PushEnvironment.resolve(configuredValue: "SANDBOX", isDebugBuild: false),
+            .sandbox
+        )
+        XCTAssertEqual(
+            PushEnvironment.resolve(configuredValue: nil, isDebugBuild: true),
+            .sandbox
+        )
+        XCTAssertEqual(
+            PushEnvironment.resolve(configuredValue: nil, isDebugBuild: false),
+            .production
+        )
+        XCTAssertEqual(
+            PushEnvironment.resolve(
+                configuredValue: "$(APNS_ENVIRONMENT)",
+                isDebugBuild: true
+            ),
+            .sandbox
+        )
+        XCTAssertEqual(PushEnvironment.sandbox.graphQLValue, "SANDBOX")
+        XCTAssertEqual(PushEnvironment.production.graphQLValue, "PRODUCTION")
     }
 }

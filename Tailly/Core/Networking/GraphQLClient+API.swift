@@ -7,6 +7,8 @@ private struct MeResponse: Decodable { let me: Me }
 private struct UpdateProfileResponse: Decodable { let updateProfile: Me }
 private struct UploadAvatarResponse: Decodable { let uploadAvatar: Me }
 private struct ChangePasswordResponse: Decodable { let changePassword: Bool }
+private struct RegisterPushTokenResponse: Decodable { let registerPushToken: Bool }
+private struct UnregisterPushTokenResponse: Decodable { let unregisterPushToken: Bool }
 private struct UserResponse: Decodable { let user: UserProfile }
 private struct UsersResponse: Decodable { let users: [User] }
 private struct IsFollowingResponse: Decodable { let isFollowing: Bool }
@@ -153,6 +155,39 @@ extension GraphQLClient {
             ]
         )
         return response.changePassword
+    }
+
+    // MARK: - Push notifications
+
+    /// Registers the APNs token for the authenticated user. Uses the normal
+    /// authenticated request path, including JWT refresh and one retry.
+    func registerPushToken(token: String, environment: PushEnvironment) async throws {
+        let response: RegisterPushTokenResponse = try await perform(
+            GraphQLOperations.registerPushToken,
+            variables: [
+                "token": .string(token),
+                "environment": .string(environment.graphQLValue)
+            ]
+        )
+        guard response.registerPushToken else {
+            throw GraphQLError(message: "Сервер не подтвердил регистрацию push-токена.")
+        }
+    }
+
+    /// Removes the APNs token from the authenticated user's account. The
+    /// environment is required because a token is valid only in one APNs
+    /// environment.
+    func unregisterPushToken(token: String, environment: PushEnvironment) async throws {
+        let response: UnregisterPushTokenResponse = try await perform(
+            GraphQLOperations.unregisterPushToken,
+            variables: [
+                "token": .string(token),
+                "environment": .string(environment.graphQLValue)
+            ]
+        )
+        guard response.unregisterPushToken else {
+            throw GraphQLError(message: "Сервер не подтвердил удаление push-токена.")
+        }
     }
 
     func user(id: Int) async throws -> UserProfile {
@@ -1009,3 +1044,5 @@ extension GraphQLClient {
         }
     }
 }
+
+extension GraphQLClient: PushTokenAPI {}

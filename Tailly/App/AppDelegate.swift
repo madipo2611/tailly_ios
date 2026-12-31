@@ -12,7 +12,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
-        PushNotificationManager.shared.refreshAuthorizationStatus()
+        // Register with APNs again if the user has already granted permission.
+        // This does not prompt; permission is only requested from Settings.
+        PushNotificationManager.shared.refreshAuthorizationStatus(registerIfAuthorized: true)
     }
 
     func application(

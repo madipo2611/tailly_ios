@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainTabView: View {
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var pushSync: PushTokenCoordinator
     @Environment(\.graphQLClient) private var api
     @State private var me: Me?
     @State private var loadError: String?
@@ -23,7 +24,7 @@ struct MainTabView: View {
                         Button("Повторить") { Task { await loadMe() } }
                             .buttonStyle(.taillyPrimary)
                         Button("Выйти", role: .destructive) {
-                            session.signOut()
+                            Task { await pushSync.logOut() }
                         }
                         .buttonStyle(.taillySecondary)
                     }

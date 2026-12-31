@@ -3,11 +3,12 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+@MainActor
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.graphQLClient) private var api
-    @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var push: PushNotificationManager
+    @EnvironmentObject private var pushSync: PushTokenCoordinator
 
     @Binding var me: Me
 
@@ -62,7 +63,7 @@ struct SettingsView: View {
         }
         .alert("Пароль изменён", isPresented: $passwordChanged) {
             Button("Войти снова") {
-                session.signOut()
+                Task { await pushSync.logOut() }
             }
         } message: {
             Text("Войдите снова, чтобы обновить сессию.")
@@ -250,6 +251,7 @@ struct SettingsView: View {
                                 : "Обновить APNs-регистрацию")
                     ) {
                         push.registerForRemoteNotifications()
+                        pushSync.retryNow()
                     }
                     .buttonStyle(.taillySecondary)
                     .disabled(push.isRegistering)
@@ -263,10 +265,43 @@ struct SettingsView: View {
                         .foregroundStyle(TaillyTheme.danger)
                 }
 
-                Text("Серверная доставка push пока не подключена; настройка сохраняет разрешение и APNs-токен для следующего этапа.")
-                    .font(.caption2)
-                    .foregroundStyle(TaillyTheme.muted)
+                Text(pushServerStatusText)
+                    .font(.caption)
+                    .foregroundStyle(pushServerStatusColor)
+
+                if pushSync.canRetryServerSync {
+                    Button("Повторить отправку токена") {
+                        pushSync.retryNow()
+                    }
+                    .buttonStyle(.taillySecondary)
+                }
             }
+        }
+    }
+
+    private var pushServerStatusText: String {
+        switch pushSync.serverState {
+        case .idle:
+            return "Push-токен ещё не отправлен на сервер."
+        case .waitingForToken:
+            return "Ожидаем APNs-токен, чтобы зарегистрировать устройство на сервере."
+        case .syncing:
+            return "Отправляем APNs-токен на сервер…"
+        case .registered:
+            return "APNs-токен зарегистрирован на сервере."
+        case .failed(let message):
+            return "Не удалось зарегистрировать токен на сервере: \(message)"
+        }
+    }
+
+    private var pushServerStatusColor: Color {
+        switch pushSync.serverState {
+        case .registered:
+            return TaillyTheme.success
+        case .failed:
+            return TaillyTheme.danger
+        default:
+            return TaillyTheme.muted
         }
     }
 

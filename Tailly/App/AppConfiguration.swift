@@ -11,4 +11,16 @@ enum AppConfiguration {
     static let maxAvatarUploadBytes = 10 * 1_024 * 1_024
     static let maxVideoDurationSeconds = 30
     static let pageSize = 20
+
+    /// Short version plus build number, used as part of push-token sync
+    /// deduplication so a new app build re-registers a known token once.
+    static var appVersion: String {
+        let version = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleShortVersionString"
+        ) as? String ?? "0"
+        let build = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleVersion"
+        ) as? String ?? "0"
+        return "\(version)(\(build))"
+    }
 }
