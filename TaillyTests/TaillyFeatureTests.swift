@@ -216,4 +216,36 @@ final class TaillyFeatureTests: XCTestCase {
         XCTAssertEqual(TaillyCapturePolicy.formattedDuration(65), "01:05")
         XCTAssertEqual(TaillyCapturePolicy.formattedDuration(-1), "00:00")
     }
+
+    func testPushNotificationRouting() {
+        let message: [AnyHashable: Any] = ["type": "message", "chatId": 42]
+        let stringMessage: [AnyHashable: Any] = ["type": "message", "chatId": "42"]
+        let numberMessage: [AnyHashable: Any] = [
+            "type": "message",
+            "chatId": NSNumber(value: 42)
+        ]
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: message),
+            .chat(ChatRoute(chatId: 42, participant: nil))
+        )
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: stringMessage),
+            .chat(ChatRoute(chatId: 42, participant: nil))
+        )
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: numberMessage),
+            .chat(ChatRoute(chatId: 42, participant: nil))
+        )
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: ["type": "follow"]),
+            .notifications
+        )
+        XCTAssertEqual(
+            PushNotificationRouter.route(from: ["type": "like"]),
+            .notifications
+        )
+        XCTAssertNil(PushNotificationRouter.route(from: ["type": "message"]))
+        XCTAssertNil(PushNotificationRouter.route(from: ["type": "unknown"]))
+        XCTAssertNil(PushNotificationRouter.route(from: ["chatId": 42]))
+    }
 }

@@ -53,6 +53,7 @@ struct MainTabView: View {
 private struct MainShell: View {
     @Binding var me: Me
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var push: PushNotificationManager
     @StateObject private var router = AppRouter()
 
     var body: some View {
@@ -97,11 +98,23 @@ private struct MainShell: View {
                 router.finishCreate(mode)
             }
         }
+        .onAppear {
+            consumePendingRoute()
+        }
+        .onChange(of: push.pendingRoute) { _, _ in
+            consumePendingRoute()
+        }
         .onChange(of: session.isAuthenticated) { _, authenticated in
             if !authenticated {
                 router.reset()
+                push.clearPendingRoute()
             }
         }
+    }
+
+    private func consumePendingRoute() {
+        guard let route = push.takePendingRoute() else { return }
+        router.push(route)
     }
 
     @ViewBuilder

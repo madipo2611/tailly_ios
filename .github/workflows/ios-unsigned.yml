@@ -6,6 +6,10 @@ on:
     branches:
       - ios-1.8-parity
 
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15

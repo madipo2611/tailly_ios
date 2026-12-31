@@ -1,15 +1,47 @@
-# APNs: план и текущие ограничения
+# APNs: каркас и следующие шаги
 
 ## Статус
 
-На 2026-12-31 APNs в iOS-приложении не включён. Причины:
+На 2026-12-31 в iOS-приложении добавлен клиентский каркас APNs, но push-уведомления ещё не работают:
 
-- в Android `1.8.0` push-уведомлений нет, то есть это не часть паритета;
-- backend не хранит APNs-токены, не имеет mutation для их регистрации и не отправляет запросы в APNs;
-- у проекта пока нет Apple Developer Program, Team ID, APNs Auth Key и подписанной сборки. Без них нельзя включить Push Notifications capability и получить production-токен;
-- APNs-токен из развития (sandbox) не подходит для TestFlight/App Store, поэтому нужны две среды и корректная подстановка окружения.
+- реализованы permission flow, `UNUserNotificationCenter` delegate, регистрация APNs и хранение токена в Keychain;
+- добавлены разбор payload и переход в чат/уведомления, а также раздел «Уведомления» в настройках;
+- `Push Notifications` capability и `aps-environment` в сборку **не подключены**: есть только шаблон `Config/Tailly.entitlements` и комментарий в `project.yml`;
+- токен пока не отправляется на backend: mutation регистрации отсутствует;
+- backend не хранит push-токены, не имеет mutation для них и не отправляет запросы в APNs;
+- в Android `1.8.0` push-уведомлений нет, то есть это не часть паритета.
 
-Добавлять `aps-environment` в текущую сборку без Apple Developer не стоит: это может сломать подпись и нынешний unsigned-IPA/AltStore путь, не дав работающих уведомлений.
+Без Apple Developer Program, Team ID и APNs Auth Key невозможно включить capability, получить production-токен и проверить доставку. Без серверной части приложение может показать разрешение и APNs-токен, но уведомления не будут приходить.
+
+## Реализованный iOS-каркас
+
+- `Tailly/App/AppDelegate.swift`: `UIApplicationDelegate`, установка delegate для `UNUserNotificationCenter`, приём device token и ошибок регистрации.
+- `Tailly/Core/Notifications/PushNotificationManager.swift`: запрос разрешения, `registerForRemoteNotifications()`, hex-преобразование токена, хранение в Keychain, статусы и ошибки для UI.
+- `Tailly/Core/Notifications/PushNotificationRouter.swift`: разбор payload и маршрутизация нажатий.
+- `Tailly/Features/Profile/SettingsView.swift`: раздел «Уведомления» с состоянием разрешения, кнопкой регистрации/настройками и честной пометкой, что серверная доставка пока не подключена.
+- `Tailly/App/MainTabView.swift`: переход по отложенному маршруту после входа/запуска.
+- `Config/Tailly.entitlements`: шаблон capability, пока не подключён к target.
+- XCTest: `testPushNotificationRouting` проверяет payload → маршрут.
+
+Поддерживаемый payload:
+
+```json
+{
+  "aps": { "alert": { "title": "Tailly", "body": "Новое сообщение" }, "sound": "default" },
+  "type": "message",
+  "chatId": 123
+}
+```
+
+`type=message` + `chatId` открывает чат; `type=follow`, `like`, `reaction`, `story_reaction`, `reply`, `notification` открывают экран уведомлений. Остальные payload просто открывают приложение.
+
+## Что ещё нужно на iOS
+
+1. Подключить `CODE_SIGN_ENTITLEMENTS: Config/Tailly.entitlements` после получения Apple Developer и переключить `aps-environment` на `production` для TestFlight/App Store.
+2. Добавить GraphQL-операции регистрации/снятия токена и вызывать их после входа и при получении/изменении токена; при выходе снимать привязку.
+3. Передавать в backend `environment` (`sandbox`/`production`) и версию приложения.
+4. При необходимости расширить маршрутизацию: пост, клип, история, профиль.
+5. Обновить privacy manifest/App Store privacy answers, если APNs-токен будет классифицирован как собираемые данные.
 
 ## Предлагаемая серверная часть
 
@@ -52,40 +84,10 @@ mutation UnregisterPushToken($token: String!) {
 
 Триггеры минимум: новое сообщение, новый подписчик, новый лайк. Для сообщений лучше не отправлять текст в payload — достаточно «Новое сообщение» и `chatId`; содержимое остаётся в приложении.
 
-Пример payload:
-
-```json
-{
-  "aps": {
-    "alert": { "title": "Tailly", "body": "Новое сообщение" },
-    "sound": "default"
-  },
-  "type": "message",
-  "chatId": 123
-}
-```
-
-Для лайков/подписчиков можно отправлять `type=like`/`type=follow` и id объекта. Для перехода по уведомлению нужен универсальный parser в приложении.
-
-## Предлагаемая iOS-часть
-
-1. Добавить capability Push Notifications и entitlement `aps-environment` для подписанных сборок; для симулятора и unsigned IPA оставить возможность собирать без capability.
-2. Добавить `UIApplicationDelegate`/`UNUserNotificationCenterDelegate`:
-   - запрос разрешения на уведомления в понятный момент (после входа или в настройках, не на первом запуске до авторизации);
-   - `registerForRemoteNotifications()` после разрешения;
-   - conversion `Data` token → hex, хранение в Keychain;
-   - регистрация токена через `registerPushToken` после входа и при смене токена;
-   - снятие токена при выходе;
-   - обработка APNs payload и tap: чат, уведомления, профиль/пост;
-   - foreground-presentation и badge.
-3. Добавить в настройки экран/строку «Уведомления» с состоянием разрешения и кнопкой открытия системных настроек.
-4. Обновить privacy manifest/App Store privacy answers, если токен или push-контент будут классифицированы как собираемые данные.
-5. Добавить тесты парсера payload/маршрутизации и регистрации токена (сеть — через существующий URLProtocol-стаб).
-
-## Что нужно от пользователя для реализации
+## Что нужно от пользователя для включения
 
 - Apple Developer Program: Team ID, APNs Auth Key (`.p8`), Key ID, доступ к App Store Connect;
 - решение, можно ли менять Go-backend и применять миграцию БД;
-- GitHub-репозиторий или macOS-раннер для подписанной сборки и проверки APNs на устройстве.
+- подписанная сборка для проверки APNs на реальном устройстве.
 
-До получения этих данных iOS-клиент и backend намеренно не меняются: иначе получится неработающая настройка, которая вводит пользователя в заблуждение.
+GitHub-репозиторий уже используется для CI и unsigned IPA; этого достаточно для проверки кода, но не для APNs: capability и доставка требуют Apple Developer и серверной части.

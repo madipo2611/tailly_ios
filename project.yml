@@ -3,6 +3,9 @@ options:
   bundleIdPrefix: ru.tailly
   deploymentTarget:
     iOS: '17.0'
+# APNs: once Apple Developer membership and an APNs key are available, add
+#   CODE_SIGN_ENTITLEMENTS: Config/Tailly.entitlements
+# and switch aps-environment to production for TestFlight/App Store builds.
 settings:
   base:
     SWIFT_VERSION: '5.0'

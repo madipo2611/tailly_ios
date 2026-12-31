@@ -4,6 +4,7 @@ import AVFoundation
 
 @main
 struct TaillyApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var session: SessionStore
     private let api: GraphQLClient
 
@@ -25,6 +26,7 @@ struct TaillyApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(session)
+                .environmentObject(PushNotificationManager.shared)
                 .environment(\.graphQLClient, api)
                 .preferredColorScheme(.dark)
         }

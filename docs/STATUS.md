@@ -21,6 +21,7 @@
 - **Создание:** режимы история/пост/клип, кастомная AVFoundation-камера или PHPicker, превью, подпись, presigned S3-загрузка, модерация клипов.
 - **Камера:** AVFoundation-превью, фронтальная/задняя камера, фонарик, фокус по тапу, зум жестом, фото, запись видео по удержанию с лимитом 30 секунд, переключение режимов и подсказки по захвату; аудио записывается при разрешении, иначе видео сохраняется без звука.
 - **Blobmoji:** 25 ассетов, парсер shortcode/алиасов, inline-рендер в сообщениях, комментариях, подписях, ленте и уведомлениях, inline-пикер в композерах.
+- **APNs-каркас:** запрос разрешения, `AppDelegate`/`UNUserNotificationCenter`, регистрация APNs, хранение токена в Keychain, разбор payload для перехода в чат/уведомления и раздел «Уведомления» в настройках. Capability и серверная доставка пока не подключены.
 
 ## API-контракт
 
@@ -53,20 +54,20 @@
 
 ## Проверки в этой среде
 
-- `tree-sitter-swift`: 43 Swift-файла, 0 синтаксических ошибок.
+- `tree-sitter-swift`: 46 Swift-файлов, 0 синтаксических ошибок.
 - GraphQL-валидатор: 63 операции, 0 ошибок по схеме.
 - `project.yml`, `.github/workflows/ios.yml`, Info.plist, privacy manifest и JSON ассетов разобраны валидаторами без ошибок.
 - Реальный Swift 6.4.4 `swiftc -typecheck` (Linux, Fedora-тулчейн + локальные glibc-заголовки) прошёл для `Models.swift`, `GraphQLOperations.swift`, `JSONValue.swift`, `GraphQLClient.swift`, `GraphQLClient+API.swift`, `GraphQLSubscriptionClient.swift`, `UploadEndpointValidator.swift`, `TaillyValidation.swift`, `TaillyDateFormat.swift`, `Blobmoji.swift`, `AppConfiguration.swift`, настоящего `SessionStore.swift` (с заглушками Combine/Security) и обоих XCTest-файлов через `@testable`-модуль — 0 ошибок. Для Linux убрана SwiftUI-зависимость environment key, Combine/Security заменены заглушками.
-- Полная компиляция `swiftc -c` всех 41 файла приложения (включая новый `CameraCaptureView.swift`) и обоих XCTest-файлов через Apple-совместимые заглушки SwiftUI/UIKit/AVFoundation/PhotosUI/CoreTransferable/Security/Combine — 0 ошибок и предупреждений в файлах проекта; для тестов включён `@testable`.
+- Полная компиляция `swiftc -c` всех 44 файлов приложения (включая `CameraCaptureView.swift` и APNs-каркас) и обоих XCTest-файлов через Apple-совместимые заглушки SwiftUI/UIKit/AVFoundation/PhotosUI/CoreTransferable/Security/Combine/UserNotifications — 0 ошибок и предупреждений в файлах проекта; для тестов включён `@testable`.
 - Запуск скомпилированных pure-logic проверок не выполнен: для линковки Linux-раннера не хватает полного GCC/runtime sysroot; typecheck при этом успешен.
-- **Не выполнено:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone и реальная проверка AVFoundation-камеры. В среде нет macOS/Xcode и подключённого устройства.
+- **Не выполнено локально:** `xcodebuild`, XCTest в iOS Simulator, установка на iPhone и реальная проверка AVFoundation-камеры/APNs. В рабочей среде нет macOS/Xcode; сборка запускается через GitHub Actions, а APNs-токен и доставка требуют Apple Developer.
 
 ## Известные ограничения и отличия
 
 - Камера не проверена на реальном iPhone: жесты, фокус/экспозиция, переключение фронтальной/задней камеры, запись звука и поведение при прерываниях/фоне требуют проверки после сборки в Xcode.
 - В камере нет горизонтальной ленты недавних медиа, как в Android; галерея открывается через PHPicker на экране создания.
 - VK-реклама из Android не перенесена: нет iOS SDK и решения по рекламному контракту.
-- Нет APNs/push-уведомлений: в Android 1.8.0 push также отсутствует, а backend не хранит push-токены и не отправляет APNs. Для включения нужны Apple Developer, APNs key и серверная часть; план в [APNS.md](APNS.md).
+- APNs-каркас готов, но push не работает: capability `aps-environment` не подключена без Apple Developer, токен не отправляется на backend, backend не хранит push-токены и не отправляет APNs; в Android 1.8.0 push также отсутствует. План в [APNS.md](APNS.md).
 - Нет Apple Sign-In и входа через сторонние сервисы.
 - Backend не предоставляет удаление/переименование коллекции, удаление аккаунта и UGC reporting/blocking; UI эти функции не показывает.
 - Нет серверной ревокации access/refresh-сессий и logout-mutation; iOS завершает локальную сессию после смены пароля, но скопированный refresh-token остаётся валидным до истечения. Для App Store нужны серверные account deletion и UGC moderation/reporting.
@@ -85,6 +86,6 @@
 3. Настроить подпись: `DEVELOPMENT_TEAM`, provisioning, затем TestFlight или unsigned IPA + AltStore.
 4. Доработать камеру по результатам проверки на устройстве: лента недавних медиа, поведение при прерываниях и в фоне, при необходимости — отдельные настройки приватности сторис.
 5. Решить, переносить ли VK-рекламу.
-6. Реализовать APNs по плану [APNS.md](APNS.md): backend-регистрация токенов, APNs-отправка и iOS-клиент; нужны Apple Developer и APNs key.
+6. Включить APNs по плану [APNS.md](APNS.md): capability/entitlement в подписанной сборке, регистрация токена на backend, APNs-отправка; нужны Apple Developer и APNs key.
 7. Расширить XCTest: WebSocket-фреймы, S3 redirect, optimistic like queue, story timing.
 8. Закрыть backend-долги для App Store: серверная ревокация сессий/logout, account deletion, UGC reporting/blocking и публичная повторная отправка подтверждения email.

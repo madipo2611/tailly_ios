@@ -1,10 +1,13 @@
 import PhotosUI
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.graphQLClient) private var api
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var push: PushNotificationManager
 
     @Binding var me: Me
 
@@ -34,6 +37,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         profileSection
                         securitySection
+                        notificationsSection
                         if let error {
                             TaillyErrorBanner(message: error)
                         }
@@ -62,6 +66,9 @@ struct SettingsView: View {
             }
         } message: {
             Text("Войдите снова, чтобы обновить сессию.")
+        }
+        .onAppear {
+            push.refreshAuthorizationStatus()
         }
     }
 
@@ -200,6 +207,89 @@ struct SettingsView: View {
                 )
             }
         }
+    }
+
+    private var notificationsSection: some View {
+        NebulaPanel {
+            VStack(alignment: .leading, spacing: 14) {
+                TaillySectionTitle(title: "Уведомления")
+                HStack(spacing: 10) {
+                    Image(systemName: "bell.badge")
+                        .foregroundStyle(TaillyTheme.accent)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Push-уведомления")
+                            .font(.subheadline.weight(.semibold))
+                        Text(pushStatusText)
+                            .font(.caption)
+                            .foregroundStyle(TaillyTheme.muted)
+                    }
+                }
+
+                switch push.authorizationStatus {
+                case .notDetermined:
+                    Button("Разрешить уведомления") {
+                        push.requestAuthorization()
+                    }
+                    .buttonStyle(.taillyPrimary)
+                case .denied:
+                    Button("Открыть настройки") {
+                        openSystemSettings()
+                    }
+                    .buttonStyle(.taillyPrimary)
+                case .authorized, .provisional, .ephemeral:
+                    if let token = push.deviceToken, !token.isEmpty {
+                        Text("APNs-токен получен и сохранён.")
+                            .font(.caption)
+                            .foregroundStyle(TaillyTheme.success)
+                    }
+                    Button(
+                        push.isRegistering
+                            ? "Регистрация APNs…"
+                            : (push.deviceToken == nil
+                                ? "Зарегистрировать APNs"
+                                : "Обновить APNs-регистрацию")
+                    ) {
+                        push.registerForRemoteNotifications()
+                    }
+                    .buttonStyle(.taillySecondary)
+                    .disabled(push.isRegistering)
+                @unknown default:
+                    EmptyView()
+                }
+
+                if let error = push.lastRegistrationError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(TaillyTheme.danger)
+                }
+
+                Text("Серверная доставка push пока не подключена; настройка сохраняет разрешение и APNs-токен для следующего этапа.")
+                    .font(.caption2)
+                    .foregroundStyle(TaillyTheme.muted)
+            }
+        }
+    }
+
+    private var pushStatusText: String {
+        switch push.authorizationStatus {
+        case .notDetermined:
+            return "Разрешение ещё не запрошено."
+        case .denied:
+            return "Уведомления запрещены в настройках iPhone."
+        case .authorized:
+            return "Уведомления разрешены."
+        case .provisional:
+            return "Уведомления разрешены в тихом режиме."
+        case .ephemeral:
+            return "Временный доступ к уведомлениям."
+        @unknown default:
+            return "Статус уведомлений недоступен."
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     private func uploadAvatar(_ item: PhotosPickerItem) async {
