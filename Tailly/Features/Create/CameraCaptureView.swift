@@ -732,9 +732,9 @@ private final class CameraController: NSObject, ObservableObject {
                     if device.isExposureModeSupported(.autoExpose) {
                         device.exposurePointOfInterest = point
                         device.exposureMode = .autoExpose
-                    } else if device.isExposureModeSupported(.continuousAutoExpose) {
+                    } else if device.isExposureModeSupported(.continuousAutoExposure) {
                         device.exposurePointOfInterest = point
-                        device.exposureMode = .continuousAutoExpose
+                        device.exposureMode = .continuousAutoExposure
                     }
                 }
             } catch {
