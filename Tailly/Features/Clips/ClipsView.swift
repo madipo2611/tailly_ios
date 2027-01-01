@@ -18,24 +18,27 @@ struct ClipsView: View {
     @State private var workingClipID: Int?
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if loadingInitial && clips.isEmpty {
-                TaillyLoader()
-            } else if clips.isEmpty {
-                emptyState
-            } else {
-                clipPager
-            }
-            if let error {
-                VStack {
-                    TaillyErrorBanner(message: error)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                    Spacer()
+        GeometryReader { geometry in
+            let insets = geometry.safeAreaInsets
+            content
+                .frame(
+                    width: max(0, geometry.size.width - insets.leading - insets.trailing),
+                    height: max(0, geometry.size.height - insets.top - insets.bottom)
+                )
+                .overlay(alignment: .top) {
+                    if let error {
+                        TaillyErrorBanner(message: error)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 8)
+                    }
                 }
-            }
+                .padding(.top, insets.top)
+                .padding(.bottom, insets.bottom)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         }
+        .ignoresSafeArea()
+        .background(Color.black)
         .task {
             await loadInitial()
             await poll()
@@ -51,6 +54,17 @@ struct ClipsView: View {
             )
             .presentationDetents([.fraction(0.68), .large])
             .presentationBackground(TaillyTheme.background)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if loadingInitial && clips.isEmpty {
+            TaillyLoader()
+        } else if clips.isEmpty {
+            emptyState
+        } else {
+            clipPager
         }
     }
 

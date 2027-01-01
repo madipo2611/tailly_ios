@@ -176,6 +176,8 @@ struct ProfileMediaTabs: View {
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                         )
                 }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
                 .accessibilityValue(selected == tab ? "Выбрано" : "")
                 .accessibilityAddTraits(selected == tab ? [.isSelected] : [])
@@ -183,6 +185,7 @@ struct ProfileMediaTabs: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -31,7 +31,7 @@ xcodegen generate
 open Tailly.xcodeproj
 ```
 
-Для запуска на симуляторе выберите схему `Tailly`. Для установки на iPhone задайте `DEVELOPMENT_TEAM` в `project.yml` или подпишите проект в Xcode. Версия приложения: `1.8.0 (12)`.
+Для запуска на симуляторе выберите схему `Tailly`. Для установки на iPhone задайте `DEVELOPMENT_TEAM` в `project.yml` или подпишите проект в Xcode. Версия приложения: `1.8.0 (13)`.
 
 Запуск тестов из консоли:
 
@@ -48,7 +48,7 @@ Workflow [.github/workflows/ios.yml](.github/workflows/ios.yml) поднимае
 
 Важно: это GitHub Actions с macOS-раннером. В Gitea без собственного macOS-раннера этот workflow не даст полноценную сборку iOS. Бесплатный облачный macOS-раннер доступен в GitHub Actions; для приватных репозиториев действуют лимиты минут.
 
-Ручной workflow [.github/workflows/ios-unsigned.yml](.github/workflows/ios-unsigned.yml) собирает неподписанный IPA на macOS-раннере. Такой IPA нельзя установить на обычный iPhone напрямую и нельзя загрузить в TestFlight — он предназначен для переподписи через AltStore/SideStore или для дальнейшей подписанной сборки.
+Workflow [.github/workflows/ios-unsigned.yml](.github/workflows/ios-unsigned.yml) собирает неподписанный IPA на macOS-раннере при push в `main`/`ios-1.8-parity` и вручную. Такой IPA нельзя установить на обычный iPhone напрямую и нельзя загрузить в TestFlight — он предназначен для переподписи через AltStore/SideStore или для дальнейшей подписанной сборки.
 
 ## iPhone без Mac
 

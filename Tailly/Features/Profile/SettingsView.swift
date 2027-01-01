@@ -48,6 +48,10 @@ struct SettingsView: View {
                                 .foregroundStyle(TaillyTheme.success)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        Text("Версия \(AppConfiguration.appVersion)")
+                            .font(.caption2)
+                            .foregroundStyle(TaillyTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .padding(14)
                     .padding(.bottom, 24)

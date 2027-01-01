@@ -73,7 +73,7 @@ struct UserProfileView: View {
     private func content(_ profile: UserProfile) -> some View {
         TaillyScreen {
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                     ProfileHeaderView(
                         username: profile.username,
                         avatar: profile.avatar,
@@ -117,19 +117,25 @@ struct UserProfileView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 10)
 
-                    ProfileMediaTabs(selected: $selectedTab)
+                    Section {
+                        if let error {
+                            TaillyErrorBanner(message: error)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 10)
+                        }
 
-                    if let error {
-                        TaillyErrorBanner(message: error)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 10)
-                    }
-
-                    if loading && posts.isEmpty && clips.isEmpty && highlights.isEmpty {
-                        TaillyLoader()
-                            .padding(.top, 36)
-                    } else {
-                        mediaContent
+                        if loading && posts.isEmpty && clips.isEmpty && highlights.isEmpty {
+                            TaillyLoader()
+                                .padding(.top, 36)
+                        } else {
+                            mediaContent
+                                .id(selectedTab)
+                                .clipped()
+                        }
+                    } header: {
+                        ProfileMediaTabs(selected: $selectedTab)
+                            .background(TaillyTheme.background)
+                            .zIndex(1)
                     }
                 }
             }
@@ -260,8 +266,19 @@ struct UserProfileView: View {
     }
 
     private func load() async {
+        if profile?.id != userId {
+            profile = nil
+            posts = []
+            clips = []
+            highlights = []
+            stories = []
+            selectedTab = .posts
+            modal = nil
+            storySelection = nil
+        }
         loading = true
         followersOverride = nil
+        error = nil
         defer { loading = false }
 
         do {
@@ -271,30 +288,23 @@ struct UserProfileView: View {
             return
         }
 
-        var firstError: String?
+        // Each media tab is optional. A failure in one feed must not turn into
+        // a profile-wide error (Android treats these failures as empty lists),
+        // and pull-to-refresh retries every feed.
         do {
             posts = try await api.userPosts(userId: userId)
-        } catch {
-            firstError = TaillyValidation.friendlyMessage(for: error)
-        }
+        } catch {}
         do {
             clips = try await api.userClips(userId: userId, limit: 30, offset: 0)
-        } catch {
-            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
-        }
+        } catch {}
         do {
             let page = try await api.highlights(profileUserId: userId, limit: 20)
             highlights = page.highlights
-        } catch {
-            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
-        }
+        } catch {}
         do {
             let page = try await api.userStories(userId: userId, limit: 20, scope: "ACTIVE")
             stories = page.stories
-        } catch {
-            firstError = firstError ?? TaillyValidation.friendlyMessage(for: error)
-        }
-        error = firstError
+        } catch {}
     }
 
     private func updatePost(_ post: Post) {

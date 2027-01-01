@@ -23,7 +23,7 @@ struct ProfileView: View {
     var body: some View {
         TaillyScreen {
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                     ProfileHeaderView(
                         username: me.username,
                         avatar: me.avatar,
@@ -43,17 +43,24 @@ struct ProfileView: View {
                             Task { await pushSync.logOut() }
                         }
                     )
-                    ProfileMediaTabs(selected: $selectedTab)
-                    if let error {
-                        TaillyErrorBanner(message: error)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 10)
-                    }
-                    if loading && posts.isEmpty && clips.isEmpty && highlights.isEmpty {
-                        TaillyLoader()
-                            .padding(.top, 36)
-                    } else {
-                        mediaContent
+                    Section {
+                        if let error {
+                            TaillyErrorBanner(message: error)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 10)
+                        }
+                        if loading && posts.isEmpty && clips.isEmpty && highlights.isEmpty {
+                            TaillyLoader()
+                                .padding(.top, 36)
+                        } else {
+                            mediaContent
+                                .id(selectedTab)
+                                .clipped()
+                        }
+                    } header: {
+                        ProfileMediaTabs(selected: $selectedTab)
+                            .background(TaillyTheme.background)
+                            .zIndex(1)
                     }
                 }
             }

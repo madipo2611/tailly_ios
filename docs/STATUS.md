@@ -1,6 +1,6 @@
 # Tailly iOS — статус и план продолжения
 
-Обновлено: 2026-12-31. Версия приложения: `1.8.0 (12)`, iOS 17+, только iPhone.
+Обновлено: 2027-01-01. Версия приложения: `1.8.0 (13)`, iOS 17+, только iPhone.
 
 ## Состояние
 
@@ -21,8 +21,8 @@
 - **Создание:** режимы история/пост/клип, кастомная AVFoundation-камера или PHPicker, превью, подпись, presigned S3-загрузка, модерация клипов.
 - **Камера:** AVFoundation-превью, фронтальная/задняя камера, фонарик, фокус по тапу, зум жестом, фото, запись видео по удержанию с лимитом 30 секунд, переключение режимов и подсказки по захвату; аудио записывается при разрешении, иначе видео сохраняется без звука.
 - **Blobmoji:** 25 ассетов, парсер shortcode/алиасов, inline-рендер в сообщениях, комментариях, подписях, ленте и уведомлениях, inline-пикер в композерах.
-- **APNs:** запрос разрешения, `AppDelegate`/`UNUserNotificationCenter`, регистрация APNs, хранение токена в Keychain, синхронизация токена с backend через GraphQL (`PushTokenCoordinator`), разбор payload для перехода в чат/уведомления и раздел «Уведомления» в настройках. Capability пока не подключена; серверный APNs API реализован в `tailly_back_v2` (ветка `feature/apns`).
-- **UI и доступность:** вкладки профиля с полноценными hit-targets 44 pt, safe-area для `TaillyScreen`, камеры и экрана создания контента.
+- **APNs:** запрос разрешения, `AppDelegate`/`UNUserNotificationCenter`, регистрация APNs, хранение токена в Keychain, синхронизация токена с backend через GraphQL (`PushTokenCoordinator`), разбор payload для перехода в чат/уведомления и раздел «Уведомления» в настройках. Capability пока не подключена; серверный APNs API реализован в `tailly_back_v2` (master).
+- **UI и доступность:** закреплённые вкладки профиля с полноценными hit-targets 44 pt, safe-area для `TaillyScreen`, клипов, камеры и экрана создания контента.
 
 ## API-контракт
 
@@ -77,7 +77,7 @@
 - Хост загрузки жёстко ограничен `s3.regru.cloud`; production `S3_PUBLIC_ENDPOINT` должен совпадать с этим allowlist.
 - Расширенные настройки сторис (visibility/replies/link) в Android находятся в неиспользуемом `StoryCameraFlow`; реальный Android flow публикует с FOLLOWERS/allowReplies=true, и iOS повторяет именно его.
 - Подпись/TestFlight не настроены: нужны Apple Developer account, Team ID, сертификат/профиль или App Store Connect API key.
-- Ручной GitHub Actions workflow `iOS unsigned IPA` собирает неподписанный IPA, но его ещё нужно переподписать через AltStore/SideStore; для TestFlight нужна подписанная сборка.
+- GitHub Actions workflow `iOS unsigned IPA` собирает неподписанный IPA на push в `main`/`ios-1.8-parity` и вручную, но его ещё нужно переподписать через AltStore/SideStore; для TestFlight нужна подписанная сборка.
 - В Gitea нет macOS-раннера; GitHub Actions-воркфлоу требует GitHub-репозиторий или собственный macOS-раннер.
 
 ## Как продолжить
